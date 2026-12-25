@@ -138,7 +138,11 @@ func (t *wanTransport) ReportSyncEvent(peer syncengine.Peer, gameID, eventType s
 		Type: "sync-event", To: peer.ID, From: t.wan.localPeerID(),
 		GameID: gameID, EventType: eventType,
 	}
-	if sealed, ok := t.wan.engine.sealForPeer(peer.ID, raw); ok {
+	sealed, ok, sealErr := t.wan.engine.sealForPeer(peer.ID, raw)
+	if sealErr != nil {
+		return
+	}
+	if ok {
 		msg.SealedData = sealed
 	} else {
 		msg.Data = raw

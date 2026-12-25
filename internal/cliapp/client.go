@@ -108,7 +108,7 @@ func daemonRequestWith(client *http.Client, method, path string, body any) ([]by
 	}
 	defer resp.Body.Close()
 
-	raw, _ := io.ReadAll(resp.Body)
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if resp.StatusCode >= 400 {
 		var errBody struct {
 			Error  string `json:"error"`

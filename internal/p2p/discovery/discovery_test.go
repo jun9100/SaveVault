@@ -245,3 +245,27 @@ func TestDiscovery_StopIsCleanAndRepeatable(t *testing.T) {
 	// not panic on the already-closed connection.
 	m.Stop()
 }
+
+func TestDiscovery_InvalidPortOrEmptyNodeIDIsIgnored(t *testing.T) {
+	rec := &seenRecorder{}
+	_, sender, _ := listener(t, Ping{NodeID: "me", Port: 9000}, Callbacks{OnPeerSeen: rec.record})
+
+	for _, bad := range []Ping{
+		{Type: "savevault-ping", NodeID: "", DeviceName: "NoID", Port: 8384},
+		{Type: "savevault-ping", NodeID: "bad-zero", DeviceName: "Zero", Port: 0},
+		{Type: "savevault-ping", NodeID: "bad-neg", DeviceName: "Neg", Port: -1},
+		{Type: "savevault-ping", NodeID: "bad-over", DeviceName: "Over", Port: 70000},
+		{Type: "savevault-ping", NodeID: "bad-huge", DeviceName: "Huge", Port: 123456789},
+	} {
+		sendPing(t, sender, bad)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if rec.count() != 0 {
+		t.Fatalf("invalid pings must be ignored, got %+v", rec.seen)
+	}
+
+	sendPing(t, sender, Ping{Type: "savevault-ping", NodeID: "valid", DeviceName: "Valid", Port: 8384})
+	if !waitFor(5*time.Second, func() bool { return rec.count() == 1 }) {
+		t.Fatal("discovery stopped after invalid port datagrams")
+	}
+}

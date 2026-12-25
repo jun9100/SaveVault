@@ -22,17 +22,14 @@ func TestWriteAliasesLeavesSomeoneElsesCommandAlone(t *testing.T) {
 	if len(skipped) != 1 || filepath.Base(skipped[0]) != "os" {
 		t.Errorf("skipped = %v, want just os", skipped)
 	}
-	if len(written) != 1 || filepath.Base(written[0]) != "savevault" {
-		t.Errorf("written = %v, want just savevault", written)
+	if len(written) != 0 {
+		t.Errorf("written = %v, want empty (savevault is the installed binary itself)", written)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "os")); string(got) != string(theirs) {
 		t.Errorf("their os was changed to %q", got)
 	}
-	if !aliasPointsAtUs(filepath.Join(dir, "savevault"), dir) {
-		t.Error("the savevault link does not point at the installed binary")
-	}
 
-	if written, skipped := writeAliases(dir); len(written) != 1 || len(skipped) != 1 {
-		t.Errorf("re-run: written=%v skipped=%v, want ours refreshed and theirs still skipped", written, skipped)
+	if written, skipped := writeAliases(dir); len(written) != 0 || len(skipped) != 1 {
+		t.Errorf("re-run: written=%v skipped=%v, want none written and theirs still skipped", written, skipped)
 	}
 }

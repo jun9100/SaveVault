@@ -133,6 +133,12 @@ func cloudConnect(asJSON bool, args []string) int {
 		return fail(asJSON, fmt.Errorf("%s does not sign in — configure it with `savevault cloud setup %s`", args[0], args[0]))
 	}
 
+	// Finish an in-flight flow before starting a new one, otherwise /api/auth/start
+	// replaces the pending PKCE verifier the code belongs to.
+	if code := flagValue(args[1:], "--code"); code != "" {
+		return cloudFinishAuth(asJSON, code)
+	}
+
 	raw, err := daemonRequest("POST", "/api/auth/start", map[string]any{"provider": provider})
 	if err != nil {
 		return fail(asJSON, err)
@@ -153,12 +159,6 @@ func cloudConnect(asJSON bool, args []string) int {
 			"autoCallback": start.AutoCallback,
 			"next":         "open authUrl, approve, then: savevault cloud connect " + args[0] + " --code <code>",
 		})
-	}
-
-	// A code passed up front is the second half of the flow, for anyone who
-	// already has one from a previous invocation.
-	if code := flagValue(args[1:], "--code"); code != "" {
-		return cloudFinishAuth(asJSON, code)
 	}
 
 	section("Connect " + provider)

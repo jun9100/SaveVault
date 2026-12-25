@@ -384,7 +384,11 @@ func (w *WanClient) serveRequest(ctx context.Context, msg RelayMessage) {
 	}
 	// Replies carry the save data itself — manifests, blocks — so this is the
 	// direction that matters most for confidentiality.
-	if sealed, ok := w.engine.sealForPeer(msg.From, raw); ok {
+	sealed, ok, sealErr := w.engine.sealForPeer(msg.From, raw)
+	if sealErr != nil {
+		resp.Status = 500
+		resp.Data = []byte(`{"error":"payload encryption failed"}`)
+	} else if ok {
 		resp.SealedData = sealed
 	} else {
 		resp.Data = raw
