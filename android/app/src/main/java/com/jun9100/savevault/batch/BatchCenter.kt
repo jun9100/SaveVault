@@ -48,6 +48,7 @@ object BatchCenter {
                 began = true
                 current ?: BatchProgress(id, operation, total)
             } else {
+                began = false
                 current
             }
         }
@@ -85,6 +86,7 @@ object BatchCenter {
                 ended = true
                 null
             } else {
+                ended = false
                 current
             }
         }

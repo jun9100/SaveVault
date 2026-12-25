@@ -29,19 +29,23 @@ import (
 
 // sealForPeer encrypts a payload for one peer.
 //
-// Reports false when there is no shared key — a pairing made before key
-// exchange existed. The caller sends plaintext then, exactly as before, rather
-// than failing a sync that has always worked.
-func (e *Engine) sealForPeer(peerID string, plain []byte) ([]byte, bool) {
+// Reports (nil, false, nil) when there is no shared key or the peer has not yet
+// proved it can decrypt, so legacy pairings continue in plaintext. Returns a
+// non-nil error if encryption fails for a keyed peer so callers refuse to fall
+// back to plaintext.
+func (e *Engine) sealForPeer(peerID string, plain []byte) ([]byte, bool, error) {
 	if len(plain) == 0 {
-		return nil, false
+		return nil, false, nil
 	}
 	if !e.peerCanOpenSealed(peerID) {
-		return nil, false
+		return nil, false, nil
 	}
 	key, ok, err := e.Store.SharedKeyWith(peerID)
-	if err != nil || !ok {
-		return nil, false
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		return nil, false, nil
 	}
 	sealed, err := e2ee.Seal(key, plain)
 	if err != nil {
@@ -50,9 +54,9 @@ func (e *Engine) sealForPeer(peerID string, plain []byte) ([]byte, bool) {
 		// quietly sending the save in the clear instead is the one outcome
 		// worth avoiding.
 		e.Log("error", fmt.Sprintf("could not encrypt a payload for %s: %v", peerID, err))
-		return nil, false
+		return nil, false, err
 	}
-	return sealed, true
+	return sealed, true, nil
 }
 
 // openFromPeer decrypts a payload sealed by one peer.

@@ -103,6 +103,9 @@ func InspectForeignArchive(zipPath string) (ForeignArchive, error) {
 		return ForeignArchive{}, fmt.Errorf("%w: zip archive contains too many entries (%d > %d)", ErrForeignArchive, len(r.File), maxArchiveEntries)
 	}
 	for _, f := range r.File {
+		if f.Mode()&os.ModeSymlink != 0 {
+			return ForeignArchive{}, fmt.Errorf("%w: save archive entry %q is a symlink, which is not permitted", ErrForeignArchive, f.Name)
+		}
 		if unsafeForeignEntry(f.Name) {
 			return ForeignArchive{}, fmt.Errorf("save archive entry %q escapes the destination", f.Name)
 		}

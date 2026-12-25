@@ -24,6 +24,8 @@ const authCallbackTimeout = 5 * time.Minute
 type authListener struct {
 	sync.Mutex
 	servers []*http.Server
+	timer   *time.Timer
+	gen     uint64
 	done    bool
 }
 
@@ -54,24 +56,49 @@ func (s *Server) startAuthCallback() bool {
 	}
 
 	activeAuthListener.Lock()
+	activeAuthListener.gen++
+	myGen := activeAuthListener.gen
 	activeAuthListener.servers = servers
 	activeAuthListener.done = false
+	activeAuthListener.timer = time.AfterFunc(authCallbackTimeout, func() {
+		activeAuthListener.stopIfGen(myGen)
+	})
 	activeAuthListener.Unlock()
-
-	// Don't hold port 80 forever if the user abandons the sign-in.
-	go func() {
-		time.Sleep(authCallbackTimeout)
-		activeAuthListener.stop()
-	}()
 	return true
+}
+
+func (l *authListener) stopIfGen(gen uint64) {
+	l.Lock()
+	if l.gen != gen {
+		l.Unlock()
+		return
+	}
+	servers, timer := l.servers, l.timer
+	l.servers = nil
+	l.timer = nil
+	l.done = true
+	l.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+	shutdownAuthServers(servers)
 }
 
 func (l *authListener) stop() {
 	l.Lock()
-	servers := l.servers
+	l.gen++
+	servers, timer := l.servers, l.timer
 	l.servers = nil
+	l.timer = nil
 	l.done = true
 	l.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+	shutdownAuthServers(servers)
+}
+
+func shutdownAuthServers(servers []*http.Server) {
 	for _, srv := range servers {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_ = srv.Shutdown(ctx)

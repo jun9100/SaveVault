@@ -14,9 +14,9 @@ func TestSealForPeer_RoundTrips(t *testing.T) {
 	f := newAuthFixture(t, true)
 	plain := []byte(`{"blocks":["a save block"]}`)
 
-	sealed, ok := f.engine.sealForPeer(f.peer.ID, plain)
-	if !ok {
-		t.Fatal("sealForPeer refused a peer that has a pinned key")
+	sealed, ok, err := f.engine.sealForPeer(f.peer.ID, plain)
+	if err != nil || !ok {
+		t.Fatalf("sealForPeer refused a peer that has a pinned key: ok=%v err=%v", ok, err)
 	}
 	if bytes.Equal(sealed, plain) {
 		t.Fatal("sealForPeer returned the plaintext unchanged")
@@ -36,9 +36,9 @@ func TestSealForPeer_SaveBytesAreNotOnTheWire(t *testing.T) {
 	f := newAuthFixture(t, true)
 	secret := []byte(`{"save":"PLAYER_POSITION_SECRET_MARKER"}`)
 
-	sealed, ok := f.engine.sealForPeer(f.peer.ID, secret)
-	if !ok {
-		t.Fatal("sealForPeer refused a keyed peer")
+	sealed, ok, err := f.engine.sealForPeer(f.peer.ID, secret)
+	if err != nil || !ok {
+		t.Fatalf("sealForPeer refused a keyed peer: ok=%v err=%v", ok, err)
 	}
 	msg := RelayMessage{
 		Type: "response", From: f.peer.ID, To: "peer-receiver",
@@ -58,9 +58,9 @@ func TestSealForPeer_SaveBytesAreNotOnTheWire(t *testing.T) {
 func TestSealForPeer_AnotherRoomMemberCannotDecrypt(t *testing.T) {
 	f := newAuthFixture(t, true)
 	plain := []byte(`{"save":"content"}`)
-	sealed, ok := f.engine.sealForPeer(f.peer.ID, plain)
-	if !ok {
-		t.Fatal("sealForPeer refused a keyed peer")
+	sealed, ok, err := f.engine.sealForPeer(f.peer.ID, plain)
+	if err != nil || !ok {
+		t.Fatalf("sealForPeer refused a keyed peer: ok=%v err=%v", ok, err)
 	}
 
 	attacker, err := e2ee.GenerateIdentity()
@@ -84,9 +84,9 @@ func TestSealForPeer_AnotherRoomMemberCannotDecrypt(t *testing.T) {
 // written to a save folder.
 func TestSealForPeer_TamperingIsDetected(t *testing.T) {
 	f := newAuthFixture(t, true)
-	sealed, ok := f.engine.sealForPeer(f.peer.ID, []byte(`{"save":"content"}`))
-	if !ok {
-		t.Fatal("sealForPeer refused a keyed peer")
+	sealed, ok, err := f.engine.sealForPeer(f.peer.ID, []byte(`{"save":"content"}`))
+	if err != nil || !ok {
+		t.Fatalf("sealForPeer refused a keyed peer: ok=%v err=%v", ok, err)
 	}
 	sealed[len(sealed)-1] ^= 0x01
 	if _, err := f.engine.openFromPeer(f.peer.ID, sealed); err == nil {
@@ -98,8 +98,8 @@ func TestSealForPeer_TamperingIsDetected(t *testing.T) {
 // working in plaintext rather than failing.
 func TestSealForPeer_LegacyPairingSendsPlaintext(t *testing.T) {
 	f := newAuthFixture(t, false)
-	if _, ok := f.engine.sealForPeer(f.peer.ID, []byte("payload")); ok {
-		t.Fatal("sealForPeer claimed to seal for a peer with no pinned key")
+	if _, ok, err := f.engine.sealForPeer(f.peer.ID, []byte("payload")); err != nil || ok {
+		t.Fatalf("sealForPeer claimed to seal for a peer with no pinned key: ok=%v err=%v", ok, err)
 	}
 }
 
@@ -108,9 +108,9 @@ func TestSealForPeer_LegacyPairingSendsPlaintext(t *testing.T) {
 func TestSealedRequest_VerifiesWithoutDecryptingFirst(t *testing.T) {
 	f := newAuthFixture(t, true)
 	plain := []byte(`{"gameId":"g1"}`)
-	sealed, ok := f.engine.sealForPeer(f.peer.ID, plain)
-	if !ok {
-		t.Fatal("sealForPeer refused a keyed peer")
+	sealed, ok, err := f.engine.sealForPeer(f.peer.ID, plain)
+	if err != nil || !ok {
+		t.Fatalf("sealForPeer refused a keyed peer: ok=%v err=%v", ok, err)
 	}
 
 	msg := RelayMessage{
@@ -168,9 +168,8 @@ func TestSealForPeer_WaitsUntilThePeerHasProvedItCanDecrypt(t *testing.T) {
 	if err := f.store.SetPeerPublicKey(other.ID, other.PublicKey); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := f.engine.sealForPeer(other.ID, plain); ok {
-		t.Error("sealed a payload for a peer that has never proved it can decrypt one; " +
-			"a peer on an older build would receive nothing it could read")
+	if _, ok, err := f.engine.sealForPeer(other.ID, plain); err != nil || ok {
+		t.Errorf("sealed a payload for a peer that has never proved it can decrypt one: ok=%v err=%v", ok, err)
 	}
 
 	// It authenticates once — now it has demonstrably derived the same
@@ -178,9 +177,9 @@ func TestSealForPeer_WaitsUntilThePeerHasProvedItCanDecrypt(t *testing.T) {
 	if err := f.store.MarkPeerAuthVerified(other.ID, time.Now().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	sealed, ok := f.engine.sealForPeer(other.ID, plain)
-	if !ok {
-		t.Fatal("refused to seal for a peer that has authenticated, so nothing would ever be encrypted")
+	sealed, ok, err := f.engine.sealForPeer(other.ID, plain)
+	if err != nil || !ok {
+		t.Fatalf("refused to seal for a peer that has authenticated, so nothing would ever be encrypted: ok=%v err=%v", ok, err)
 	}
 	back, err := f.engine.openFromPeer(other.ID, sealed)
 	if err != nil || !bytes.Equal(back, plain) {
@@ -192,8 +191,8 @@ func TestSealForPeer_WaitsUntilThePeerHasProvedItCanDecrypt(t *testing.T) {
 // from a device that was unpaired between the send and the lookup.
 func TestSealForPeer_UnknownPeerIsNotSealedFor(t *testing.T) {
 	f := newAuthFixture(t, true)
-	if _, ok := f.engine.sealForPeer("node-never-seen", []byte(`{"a":1}`)); ok {
-		t.Error("sealed a payload for a peer that is not paired at all")
+	if _, ok, err := f.engine.sealForPeer("node-never-seen", []byte(`{"a":1}`)); err != nil || ok {
+		t.Errorf("sealed a payload for a peer that is not paired at all: ok=%v err=%v", ok, err)
 	}
 }
 
@@ -267,7 +266,10 @@ func TestPeerProtection_MatchesWhatIsActuallySealed(t *testing.T) {
 			t.Fatal(err)
 		}
 		shown := f.engine.PeerProtection(stored)
-		_, actuallySealed := f.engine.sealForPeer(c.peerID, payload)
+		_, actuallySealed, sealErr := f.engine.sealForPeer(c.peerID, payload)
+		if sealErr != nil {
+			t.Fatalf("%s: unexpected seal error: %v", c.name, sealErr)
+		}
 
 		if shown.Encrypted != actuallySealed {
 			t.Errorf("%s: the app would show encrypted=%v while the sender seals=%v — "+

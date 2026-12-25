@@ -46,6 +46,11 @@
   export let params = {};
   const TABS = ['general', 'sync', 'storage', 'advanced'];
   let tab = TABS.includes(params?.tab) ? params.tab : 'general';
+  let handledTab = params;
+  $: if (params !== handledTab) {
+    handledTab = params;
+    if (TABS.includes(params?.tab)) tab = params.tab;
+  }
   let pruning = false;
 
   // The running build, so the updates toggle can explain what it means for
@@ -107,7 +112,7 @@
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
   const saver = createAutosave({
-    collect: () => changedFields(saved, ready(draft), { rejected }),
+    collect: () => (!draft || !saved ? {} : changedFields(saved, ready(draft), { rejected })),
     send: (patch) => api.post('/api/settings', patch),
     onSaved(result, patch) {
       const next = editable(result);

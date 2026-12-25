@@ -7,6 +7,7 @@ package discovery
 import (
 	"encoding/json"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -19,6 +20,7 @@ const (
 	broadcastInterval = 3 * time.Second
 	cleanupInterval   = 5 * time.Second
 	peerExpiry        = 20 * time.Second
+	maxPeers          = 512
 )
 
 // Ping is the discovery datagram, matching the JS wire format exactly.
@@ -143,6 +145,10 @@ func (m *Manager) readLoop() {
 			continue
 		}
 
+		if ping.NodeID == "" || ping.Port <= 0 || ping.Port > 65535 {
+			continue
+		}
+
 		self := m.identity()
 		if ping.NodeID == self.NodeID {
 			continue // our own broadcast echoed back
@@ -160,9 +166,13 @@ func (m *Manager) readLoop() {
 			LastSeen:   time.Now().UnixMilli(),
 		}
 
-		key := d.Address + ":" + itoa(d.Port)
+		key := d.Address + ":" + strconv.Itoa(d.Port)
 		m.mu.Lock()
 		_, existed := m.peers[key]
+		if !existed && len(m.peers) >= maxPeers {
+			m.mu.Unlock()
+			continue
+		}
 		m.peers[key] = d
 		m.mu.Unlock()
 
@@ -303,18 +313,4 @@ func orDefault(v, fallback string) string {
 		return fallback
 	}
 	return v
-}
-
-func itoa(n int) string {
-	if n <= 0 {
-		return "0"
-	}
-	var b [8]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }

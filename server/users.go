@@ -478,9 +478,6 @@ func (r *vaultRegistry) restoreUsers() error {
 		return err
 	}
 	for _, record := range r.Users() {
-		if record.Status != userStatusActive {
-			continue
-		}
 		if _, err := r.vaultWithMeta(record.VaultID, record.Token, record.Username, record.QuotaBytes); err != nil {
 			return err
 		}

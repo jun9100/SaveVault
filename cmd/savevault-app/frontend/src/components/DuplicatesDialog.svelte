@@ -5,7 +5,7 @@
   // ticked; stopping tracking runs as a batch (lib/bulk.js), which asks first
   // and deletes no files or snapshots.
   import { createEventDispatcher, onMount } from 'svelte';
-  import { t } from '../lib/i18n.js';
+  import { t, trError } from '../lib/i18n.js';
   import { api } from '../lib/api.js';
   import { duplicateGroups, groupTitle, judgeGroup } from '../lib/duplicates.js';
   import { startBulk } from '../lib/bulk.js';
@@ -30,12 +30,12 @@
     const found = duplicateGroups(games);
     const ids = [...new Set(found.flat().map((g) => g.id))];
     try {
-      const listings = await Promise.all(ids.map((id) => api.get(`/api/games/${id}/save-files`).catch(() => ({ files: [] }))));
+      const listings = await Promise.all(ids.map((id) => api.get(`/api/games/${id}/save-files`)));
       const files = Object.fromEntries(ids.map((id, i) => [id, listings[i]?.files ?? []]));
       groups = found.map((members) => judgeGroup(members, files, games));
       picked = new Set(groups.flat().filter((r) => r.verdict === 'redundant').map((r) => r.game.id));
     } catch (e) {
-      failed = e.message;
+      failed = trError(e.message);
     }
     loading = false;
   });

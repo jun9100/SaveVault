@@ -467,9 +467,10 @@ class RootStorage(private val context: Context) : PathStorage {
 
     private fun requireDirectory(path: String) {
         // Some rooted Android builds deny stat/test on another app's data path while find can read it.
-        RootCommand.requireSuccess(
-            "find ${RootCommand.shellQuote(path)} -maxdepth 0 -type d -print >/dev/null 2>&1",
+        val out = RootCommand.requireSuccess(
+            "find ${RootCommand.shellQuote(path)} -maxdepth 0 -type d -print 2>/dev/null",
         )
+        require(out.isNotBlank()) { "Directory does not exist: $path" }
     }
 
     private fun clearWorkspace(workspace: File) {

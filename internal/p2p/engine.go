@@ -929,7 +929,7 @@ func (e *Engine) notifyPeersGameOp(op, gameID string) {
 			}
 			req.Header.Set("Content-Type", "application/json")
 			e.signLANRequest(req, peer.ID, body)
-			if resp, err := http.DefaultClient.Do(req); err == nil {
+			if resp, err := lanClient.Do(req); err == nil {
 				resp.Body.Close()
 			}
 		}()

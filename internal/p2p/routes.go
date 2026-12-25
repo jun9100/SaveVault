@@ -267,6 +267,10 @@ func (e *Engine) handlePing(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, payload)
 }
 
+func decodeP2PJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(dst)
+}
+
 func (e *Engine) handleHandshake(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		PeerID     string `json:"peerId"`
@@ -275,7 +279,7 @@ func (e *Engine) handleHandshake(w http.ResponseWriter, r *http.Request) {
 		Port       int    `json:"port"`
 		PublicKey  string `json:"publicKey"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.PeerID == "" {
+	if err := decodeP2PJSON(w, r, &body); err != nil || body.PeerID == "" {
 		jsonError(w, http.StatusBadRequest, "peerId is required")
 		return
 	}
@@ -302,7 +306,7 @@ func (e *Engine) handleApproveConfirm(w http.ResponseWriter, r *http.Request) {
 		Port       int    `json:"port"`
 		PublicKey  string `json:"publicKey"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.PeerID == "" {
+	if err := decodeP2PJSON(w, r, &body); err != nil || body.PeerID == "" {
 		jsonError(w, http.StatusBadRequest, "peerId is required")
 		return
 	}
@@ -368,7 +372,7 @@ func (e *Engine) handleUnpair(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			PeerID string `json:"peerId"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.PeerID == "" {
+		if err := decodeP2PJSON(w, r, &body); err != nil || body.PeerID == "" {
 			jsonError(w, http.StatusBadRequest, "peerId is required")
 			return
 		}
@@ -469,7 +473,7 @@ func (e *Engine) handlePeerUntrack(w http.ResponseWriter, r *http.Request) {
 		GameID string `json:"gameId"`
 		At     int64  `json:"at"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.GameID == "" {
+	if err := decodeP2PJSON(w, r, &body); err != nil || body.GameID == "" {
 		jsonError(w, http.StatusBadRequest, "gameId is required")
 		return
 	}
@@ -482,7 +486,7 @@ func (e *Engine) handlePeerRetrack(w http.ResponseWriter, r *http.Request) {
 		GameID string `json:"gameId"`
 		At     int64  `json:"at"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.GameID == "" {
+	if err := decodeP2PJSON(w, r, &body); err != nil || body.GameID == "" {
 		jsonError(w, http.StatusBadRequest, "gameId is required")
 		return
 	}
@@ -813,7 +817,7 @@ func (e *Engine) handleBlocks(w http.ResponseWriter, r *http.Request) {
 		BlockSize    int      `json:"blockSize"`
 		Encodings    []string `json:"encodings"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.RelPath == "" {
+	if err := decodeP2PJSON(w, r, &body); err != nil || body.RelPath == "" {
 		jsonError(w, http.StatusBadRequest, "relPath is required")
 		return
 	}
@@ -857,7 +861,7 @@ func (e *Engine) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 		RelPath string `json:"relPath"`
 		Root    string `json:"root"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.RelPath == "" {
+	if err := decodeP2PJSON(w, r, &body); err != nil || body.RelPath == "" {
 		jsonError(w, http.StatusBadRequest, "relPath is required.")
 		return
 	}
@@ -966,7 +970,7 @@ func (e *Engine) handleSyncEvent(w http.ResponseWriter, r *http.Request) {
 		EventType string         `json:"eventType"`
 		Data      map[string]any `json:"data"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeP2PJSON(w, r, &body); err != nil {
 		jsonError(w, http.StatusBadRequest, "invalid body")
 		return
 	}

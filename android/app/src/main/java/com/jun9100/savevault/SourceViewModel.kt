@@ -1477,11 +1477,20 @@ class SourceViewModel(
             result.onSuccess {
                 log(ActivityKind.UPLOAD, ActivityLevel.INFO, "已吊销云端设备令牌：${token.label}")
                 if (revokingSelf) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { gameSaveStore.save(config.copy(enabled = false, syncKey = "")) }
+                        runCatching { GameSaveAuthGuard.loggedOut(app) }
+                    }
                     updateState {
                         finished(SaveVaultPage.SETTINGS, action = "已吊销当前设备「${token.label}」，请重新登录或配对")
-                            .copy(cloudDevicesDialog = null)
+                            .copy(
+                                cloudDevicesDialog = null,
+                                gameSaveEnabled = false,
+                                gameSaveSyncKey = "",
+                                gameSaveSaved = false,
+                                gameSaveAuth = GameSaveAuthUi(whoamiLoaded = true),
+                            )
                     }
-                    refreshGameSaveAuth()
                 } else {
                     updateState { finished(SaveVaultPage.SETTINGS, action = "已吊销设备「${token.label}」") }
                     refreshCloudDevices()
@@ -2450,7 +2459,7 @@ class SourceViewModel(
         if (!state.value.autoBackupEnabled) return
         if (state.value.busy) return
         val config = savedGameSaveConfig()
-        if (config.serviceUrl.isBlank() || config.syncKey.isBlank()) return
+        if (!config.ready || GameSaveAuthStore(app).blocked().isNotEmpty()) return
         cloudPullRequested = true
         pullCloudGames()
     }

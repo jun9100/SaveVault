@@ -234,6 +234,20 @@ class GameModeFullLoop(unittest.TestCase):
             {"name": "Celeste", "savePath": "/saves/celeste", "appId": "504230", "saveType": "pc"},
         )
 
+    def test_resolve_conflict_url_encodes_game_id(self):
+        stub = StubDaemon({
+            "POST /api/games/hades%20ii%2Fslot/resolve-conflict": (200, {"accepted": True}),
+        })
+        try:
+            res = run(main.Plugin().resolve_conflict("hades ii/slot", "peer-1", "keep-local"))
+        finally:
+            stub.close()
+        self.assertTrue(res["success"])
+        self.assertEqual(
+            stub.seen,
+            [("POST", "/api/games/hades%20ii%2Fslot/resolve-conflict", {"peerId": "peer-1", "resolution": "keep-local"})],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

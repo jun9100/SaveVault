@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -302,13 +303,9 @@ func evictLocked() {
 	for k, v := range hashCache.entries {
 		all = append(all, aged{k, v.usedAt})
 	}
-	// Partial selection would be faster, but this runs only on overflow and
-	// clarity is worth more here than the microseconds.
-	for i := 1; i < len(all); i++ {
-		for j := i; j > 0 && all[j].at.Before(all[j-1].at); j-- {
-			all[j], all[j-1] = all[j-1], all[j]
-		}
-	}
+	slices.SortFunc(all, func(a, b aged) int {
+		return a.at.Compare(b.at)
+	})
 	target := cacheMaxBytes * 3 / 4
 	for _, a := range all {
 		if hashCache.bytes <= target {

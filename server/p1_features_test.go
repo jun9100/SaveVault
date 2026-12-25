@@ -374,3 +374,24 @@ func TestP1ProfileMetadataMergeETagAndRemove(t *testing.T) {
 		t.Fatalf("unexpected m3 after remove: %+v", m3)
 	}
 }
+
+func TestWebhookErrorRedactsSecretURL(t *testing.T) {
+	srv, err := newServer(t.TempDir(), "sync-token", defaultMaxObjectBytes, "admin-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	secret := "SUPER_SECRET_BOT_TOKEN_12345"
+	_, sendErr := srv.sendWebhookSync(context.Background(), webhookChannel{
+		Name: "secret-hook",
+		Type: webhookTypeGeneric,
+		URL:  "http://127.0.0.1:1/bot" + secret + "/sendMessage",
+	}, webhookNotification{Event: "test", Title: "t", Body: "b"})
+	if sendErr == nil {
+		t.Fatal("expected connection error")
+	}
+	if strings.Contains(sendErr.Error(), secret) {
+		t.Fatalf("webhook error leaked secret URL: %v", sendErr)
+	}
+}

@@ -166,3 +166,90 @@ func TestCloudUploadMinIntervalCoalescesAutoSnapshotsButNotManual(t *testing.T) 
 		t.Fatalf("manual snapshot should upload immediately: zips = %d, want 2", got)
 	}
 }
+
+func TestCloudUploadThrottleStoppedAndStaleTimerAndReschedule(t *testing.T) {
+	home := t.TempDir()
+	cloudDir := t.TempDir()
+	saveDir := t.TempDir()
+	saveFile := filepath.Join(saveDir, "slot.sav")
+	if err := os.WriteFile(saveFile, []byte("v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := New(Options{HomeOverride: home, DisableDiscovery: true})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer d.Stop()
+
+	cfg, err := d.Store.GetCloudConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Enabled = true
+	cfg.Provider = "local"
+	cfg.URL = cloudDir
+	if err := d.Store.UpdateCloudConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	game := store.Game{ID: "fh5", Name: "Forza Horizon 5", SavePath: saveDir, AutoSync: true, SaveType: "pc"}
+	if err := d.Store.CreateGame(game); err != nil {
+		t.Fatal(err)
+	}
+
+	oldEntry := &pendingCloudUpload{zipPath: saveFile, remoteName: "fh5__main__old.zip"}
+	newEntry := &pendingCloudUpload{zipPath: saveFile, remoteName: "fh5__main__new.zip"}
+	d.cloudThrottle.mu.Lock()
+	d.cloudThrottle.pending = map[string]*pendingCloudUpload{"fh5": newEntry}
+	d.cloudThrottle.mu.Unlock()
+	d.flushPendingCloudUploadIfEntry("fh5", oldEntry)
+	d.cloudThrottle.mu.Lock()
+	stillThere := d.cloudThrottle.pending["fh5"] == newEntry
+	delete(d.cloudThrottle.pending, "fh5")
+	d.cloudThrottle.mu.Unlock()
+	if !stillThere {
+		t.Fatal("stale timer callback flushed a newer pending entry")
+	}
+
+	settings, err := d.Store.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.CloudUploadOnExitOnly = false
+	settings.CloudUploadMinInterval = 15
+	if err := d.Store.UpdateSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 24, 22, 0, 0, 0, time.UTC)
+	d.cloudThrottle.now = func() time.Time { return now }
+	d.cloudThrottle.mu.Lock()
+	d.cloudThrottle.lastSent = map[string]time.Time{"fh5": now.Add(-1 * time.Minute)}
+	d.cloudThrottle.pending = map[string]*pendingCloudUpload{
+		"fh5": {zipPath: saveFile, remoteName: "fh5__main__snap_1.zip", timer: nil},
+	}
+	d.cloudThrottle.mu.Unlock()
+
+	if _, err := d.Snapshots.Create("fh5", "", true); err != nil {
+		t.Fatal(err)
+	}
+	d.cloudThrottle.mu.Lock()
+	gotEntry := d.cloudThrottle.pending["fh5"]
+	hasTimer := gotEntry != nil && gotEntry.timer != nil
+	if gotEntry != nil && gotEntry.timer != nil {
+		gotEntry.timer.Stop()
+	}
+	delete(d.cloudThrottle.pending, "fh5")
+	d.cloudThrottle.mu.Unlock()
+	if !hasTimer {
+		t.Fatal("expected minInterval branch to schedule a timer when existing entry had nil timer")
+	}
+
+	d.FlushAllPendingCloudUploads(true)
+	if _, err := d.Snapshots.Create("fh5", "", true); err != nil {
+		t.Fatal(err)
+	}
+	d.uploads.Wait(2 * time.Second)
+	if zips := listSnapshotZips(t, cloudDir); len(zips) != 0 {
+		t.Fatalf("expected 0 uploads after throttle stopped, got %v", zips)
+	}
+}

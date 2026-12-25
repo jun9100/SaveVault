@@ -11,6 +11,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class BatchCenterTest {
     @Before
@@ -89,5 +94,39 @@ class BatchCenterTest {
         val reincluded = AutoBackupPolicy.withIncluded(excluded, listOf("src::pc:a"), included = true)
         assertEquals(setOf("other::pc:b"), reincluded)
         assertEquals(games, AutoBackupPolicy.includedGames("src", games, reincluded))
+    }
+
+    @Test
+    fun concurrentTryBeginGrantsOnlyOneReservation() {
+        val threads = 8
+        val pool = Executors.newFixedThreadPool(threads)
+        val ready = CountDownLatch(threads)
+        val go = CountDownLatch(1)
+        val done = CountDownLatch(threads)
+        val winners = AtomicInteger(0)
+        val winningId = AtomicReference<String?>(null)
+        try {
+            repeat(threads) { idx ->
+                val id = "batch-$idx"
+                pool.submit {
+                    ready.countDown()
+                    go.await(5, TimeUnit.SECONDS)
+                    if (BatchCenter.tryBegin(id, BatchOperation.BACKUP, 1)) {
+                        winners.incrementAndGet()
+                        winningId.set(id)
+                    }
+                    done.countDown()
+                }
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS))
+            go.countDown()
+            assertTrue(done.await(5, TimeUnit.SECONDS))
+            assertEquals(1, winners.get())
+            val winner = checkNotNull(winningId.get())
+            BatchCenter.finish(winner, null)
+            assertFalse(BatchCenter.isRunning)
+        } finally {
+            pool.shutdownNow()
+        }
     }
 }

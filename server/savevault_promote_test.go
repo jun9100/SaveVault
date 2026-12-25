@@ -446,3 +446,64 @@ func TestSameDeviceConflictSupersedesOlderUnlockedCopy(t *testing.T) {
 		t.Fatalf("superseded conflict archive %s still on disk", oldTwo.Archive)
 	}
 }
+
+func TestCleanupRemovedArchivesDoesNotDoubleSubtractQuotaLedger(t *testing.T) {
+	s, httpServer := newAdminTestServer(t, t.TempDir())
+	defer httpServer.Close()
+
+	base := []byte("base-save-12345")
+	head := []byte("head-save-123456789")
+	conf1 := []byte("conflict-one-0123456789")
+	conf2 := []byte("conflict-two-012345678901234")
+
+	first := createSaveVaultSnapshot(t, httpServer.URL, "pc", "quota-game", "snap-1", "", "", base)
+	second := createSaveVaultSnapshot(t, httpServer.URL, "pc", "quota-game", "snap-2", first.ID, first.ID, head)
+
+	putConflictFrom := func(id, device string, contents []byte) saveVaultScopeCandidate {
+		archive := "quota-game__main__" + id + ".zip"
+		if status := putSaveVaultScopeArchive(t, httpServer.URL, "pc", archive, contents); status != http.StatusCreated {
+			t.Fatalf("conflict archive %s status = %d", archive, status)
+		}
+		candidate := saveVaultScopeCandidateFor(id, archive, first.ID, contents, time.Now().UTC())
+		payload, _ := json.Marshal(candidate)
+		req := saveVaultScopeRequest(t, http.MethodPut, httpServer.URL+"/v1/savevault/scopes/pc/quota-game/conflicts/"+id, payload)
+		req.Header.Set("X-SaveVault-Device-ID", device)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("conflict %s status = %d", id, resp.StatusCode)
+		}
+		return candidate
+	}
+
+	c1 := putConflictFrom("conf-1", "dev-a", conf1)
+	c2 := putConflictFrom("conf-2", "dev-b", conf2)
+
+	req := saveVaultScopeRequest(t, http.MethodDelete, httpServer.URL+"/v1/savevault/scopes/pc/quota-game/snapshots/"+first.ID, nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete snap-1 status = %d", resp.StatusCode)
+	}
+
+	resp, body := adminDo(t, http.MethodPost, httpServer.URL+"/admin/api/savevault/scopes/pc/quota-game/promote",
+		map[string]any{"snapshot": c2.ID, "expectedHead": second.ID, "clearConflicts": true})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("promote+clear status = %d: %s", resp.StatusCode, body)
+	}
+	if _, ok := readSaveVaultScopeState(t, s, "pc", "quota-game").Snapshots[c1.ID]; ok {
+		t.Fatalf("expected conflict %s removed", c1.ID)
+	}
+
+	gotUsed := s.usedBytes()
+	wantUsed := vaultDirectoryUsedBytes(s.dataDir)
+	if gotUsed != wantUsed {
+		t.Fatalf("quota ledger drift after delete/promote+clear: usedBytes() = %d, actual disk = %d", gotUsed, wantUsed)
+	}
+}

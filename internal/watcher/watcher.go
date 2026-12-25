@@ -414,12 +414,20 @@ func (e *Engine) WatchWithRegistry(gameID, savePath string, extra map[string]str
 	// Something must take events while the folders are added, or adding them
 	// can wait forever. See drainWhileRegistering.
 	registering := drainWhileRegistering(fsw)
+	drained := false
+	defer func() {
+		if !drained {
+			registering()
+		}
+	}()
 
 	// Single-file saves: watch the parent directory (survives the file
 	// being unlinked+recreated by safe-write); directory saves: watch the
 	// tree recursively (fsnotify is non-recursive by itself).
 	if isFile {
 		if err := fsw.Add(filepath.Dir(savePath)); err != nil {
+			registering()
+			drained = true
 			closeWatcher(fsw, fsw.Close, watchStopTimeout)
 			return fmt.Errorf("watch parent dir: %w", err)
 		}
@@ -432,6 +440,8 @@ func (e *Engine) WatchWithRegistry(gameID, savePath string, extra map[string]str
 		// devices too: the copies left. See e2e/missing_folder_test.go. The
 		// daemon watches it again once it is back (ResyncWatchers).
 		if _, statErr := os.Stat(savePath); statErr != nil {
+			registering()
+			drained = true
 			closeWatcher(fsw, fsw.Close, watchStopTimeout)
 			if errors.Is(statErr, fs.ErrNotExist) {
 				return fmt.Errorf("%w: %s", ErrSaveFolderMissing, savePath)
@@ -439,6 +449,8 @@ func (e *Engine) WatchWithRegistry(gameID, savePath string, extra map[string]str
 			return fmt.Errorf("inspect save dir: %w", statErr)
 		}
 		if err := addRecursive(context.Background(), fsw, savePath); err != nil {
+			registering()
+			drained = true
 			closeWatcher(fsw, fsw.Close, watchStopTimeout)
 			return fmt.Errorf("watch save dir tree: %w", err)
 		}
@@ -465,6 +477,7 @@ func (e *Engine) WatchWithRegistry(gameID, savePath string, extra map[string]str
 		watched[name] = path
 	}
 	busy := registering()
+	drained = true
 
 	e.mu.Lock()
 	if e.closed {

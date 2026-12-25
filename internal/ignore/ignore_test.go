@@ -101,11 +101,31 @@ func TestDirectoryPatternsCoverTheirContents(t *testing.T) {
 
 func TestDoubleStarCrossesDirectories(t *testing.T) {
 	r := Parse("cache/**/tmp")
-	if !r.Match("cache/a/tmp") || !r.Match("cache/a/b/c/tmp") {
-		t.Error("** should cross any number of directories")
+	if !r.Match("cache/tmp") || !r.Match("cache/a/tmp") || !r.Match("cache/a/b/c/tmp") {
+		t.Error("** should cross zero or more directories")
 	}
 	if r.Match("other/a/tmp") {
 		t.Error("matched outside the anchored prefix")
+	}
+	if globMatch("a/**/b", "a/x/b/c") {
+		t.Error("globMatch must not allow trailing unmatched segments after ** pattern")
+	}
+	if !globMatch("a/**/b", "a/b") || !globMatch("a/**/b", "a/x/b") || !globMatch("a/**/b", "a/b/x/b") {
+		t.Error("globMatch should match 0 or more segments for **")
+	}
+}
+
+func TestBackslashRulesNormalizeBeforeAnchoring(t *testing.T) {
+	dir := Parse(`logs\`)
+	if !dir.Match("logs/today.txt") {
+		t.Error(`Windows dir rule "logs\" should match "logs/today.txt"`)
+	}
+	anchored := Parse(`saves\Config.gs`)
+	if !anchored.Match("saves/Config.gs") {
+		t.Error(`Windows anchored rule should match "saves/Config.gs"`)
+	}
+	if anchored.Match("profiles/saves/Config.gs") {
+		t.Error(`Windows anchored rule "saves\Config.gs" must not match nested path`)
 	}
 }
 

@@ -536,7 +536,7 @@ func (w *WanClient) SendRelayMessage(msg RelayMessage) { w.send(msg) }
 // authKey signs with a key the caller already has; nil derives it from the
 // paired peer's record, which is every caller but one — the goodbye to a
 // device already unpaired, whose record is gone (see farewell.go).
-func (w *WanClient) buildRequest(peerID, msgID, route, method string, rawBody json.RawMessage, authKey []byte) RelayMessage {
+func (w *WanClient) buildRequest(peerID, msgID, route, method string, rawBody json.RawMessage, authKey []byte) (RelayMessage, error) {
 	msg := RelayMessage{
 		Type: "request", To: peerID, From: w.localPeerID(),
 		MsgID: msgID, Route: route, Method: method,
@@ -544,8 +544,16 @@ func (w *WanClient) buildRequest(peerID, msgID, route, method string, rawBody js
 	// Seal the payload if this pairing has a key, so the rest of the room
 	// receives ciphertext rather than the save. The key exchange itself is
 	// the one thing that cannot be sealed — see isKeyExchangeRoute.
-	if sealed, ok := w.engine.sealForPeer(peerID, rawBody); ok && !isKeyExchangeRoute(route) {
-		msg.SealedBody = sealed
+	if !isKeyExchangeRoute(route) {
+		sealed, ok, sealErr := w.engine.sealForPeer(peerID, rawBody)
+		if sealErr != nil {
+			return RelayMessage{}, sealErr
+		}
+		if ok {
+			msg.SealedBody = sealed
+		} else {
+			msg.Body = rawBody
+		}
 	} else {
 		msg.Body = rawBody
 	}
@@ -570,7 +578,7 @@ func (w *WanClient) buildRequest(peerID, msgID, route, method string, rawBody js
 			w.engine.Log("warn", "could not generate a request nonce: "+nonceErr.Error())
 		}
 	}
-	return msg
+	return msg, nil
 }
 
 // Notify sends a request that expects no reply.
@@ -600,7 +608,11 @@ func (w *WanClient) PrepareNotify(peerID, route, method string, body any) (Relay
 		}
 		rawBody = raw
 	}
-	return w.buildRequest(peerID, "", route, method, rawBody, nil), true
+	msg, err := w.buildRequest(peerID, "", route, method, rawBody, nil)
+	if err != nil {
+		return RelayMessage{}, false
+	}
+	return msg, true
 }
 
 // Request performs an HTTP-shaped RPC against a peer through the relay.
@@ -655,7 +667,11 @@ func (w *WanClient) exchange(ctx context.Context, peerID, route, method string, 
 		rawBody = raw
 	}
 
-	w.send(w.buildRequest(peerID, msgID, route, method, rawBody, authKey))
+	msg, err := w.buildRequest(peerID, msgID, route, method, rawBody, authKey)
+	if err != nil {
+		return 0, nil, err
+	}
+	w.send(msg)
 
 	// wanRequestTimeout is a floor, not a ceiling: a caller moving several
 	// megabytes of save data sets a deadline sized to the payload, and a flat

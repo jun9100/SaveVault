@@ -894,9 +894,6 @@ func (s *server) cleanupRemovedSaveVaultArchivesLocked(kind string, archives []s
 			delete(nextCatalog.Files, catalogKey)
 		}
 	}
-	if freedBytes > 0 {
-		s.adjustUsedBytes(-freedBytes)
-	}
 	if catalogDirty {
 		if err := s.persistSaveVaultCatalog(nextCatalog); err == nil {
 			s.saveVaultCatalog = nextCatalog
