@@ -92,8 +92,6 @@ func saveVaultPruneScopeWithRetention(stored saveVaultScopeState, keep, keepDays
 	return next, removed
 }
 
-// saveVaultReferencedArchiveSet returns every archive name still referenced by
-// any scope of the same type in state in a single pass.
 func saveVaultReferencedArchiveSet(state saveVaultNativeState, kind string) map[string]struct{} {
 	referenced := make(map[string]struct{})
 	prefix := kind + "\x00"

@@ -52,7 +52,7 @@ func TestCloudPushWithoutGameOrAllExplainsItself(t *testing.T) {
 func TestCloudConnectWithCodeSkipsAuthStart(t *testing.T) {
 	stub := startStubDaemon(t, map[string]answer{
 		"POST /api/auth/start":    {200, `{"authUrl":"https://example.invalid/auth"}`},
-		"POST /api/auth/callback": {200, `{"userEmail":"player@example.invalid"}`},
+		"POST /api/auth/callback": {200, `{"userEmail":"test-account"}`},
 	})
 	if code := Run([]string{"cloud", "connect", "google-drive", "--code", "test-code", "--json"}); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)

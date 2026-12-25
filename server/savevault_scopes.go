@@ -879,7 +879,6 @@ func (s *server) cleanupRemovedSaveVaultArchivesLocked(kind string, archives []s
 			if info, err := os.Stat(archivePath); err == nil {
 				size = info.Size()
 			}
-			// manageRemove already decrements the vault quota ledger.
 			if err := s.manageRemove(archivePath); err == nil {
 				freedBytes += size
 			} else if !errors.Is(err, os.ErrNotExist) {

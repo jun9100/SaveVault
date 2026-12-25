@@ -287,7 +287,6 @@ func TestDeleteDisabledUserAfterRestartRevokesDeviceTokens(t *testing.T) {
 	}
 	reg.Close()
 
-	// Restart while user is disabled: vault must still load so deletion revokes device tokens.
 	restarted, err := newVaultRegistry(root, "default-token", 8<<20, serverOptions{adminToken: "admin-token"})
 	if err != nil {
 		t.Fatalf("restart registry: %v", err)
@@ -303,7 +302,6 @@ func TestDeleteDisabledUserAfterRestartRevokesDeviceTokens(t *testing.T) {
 		t.Fatalf("disabled user's device token must be rejected, got %d", blockedRec.Code)
 	}
 
-	// Non-purge delete must revoke stored device tokens.
 	if err := restarted.DeleteUser("grace"); err != nil {
 		t.Fatalf("delete user: %v", err)
 	}

@@ -133,8 +133,6 @@ func cloudConnect(asJSON bool, args []string) int {
 		return fail(asJSON, fmt.Errorf("%s does not sign in — configure it with `savevault cloud setup %s`", args[0], args[0]))
 	}
 
-	// Finish an in-flight flow before starting a new one, otherwise /api/auth/start
-	// replaces the pending PKCE verifier the code belongs to.
 	if code := flagValue(args[1:], "--code"); code != "" {
 		return cloudFinishAuth(asJSON, code)
 	}

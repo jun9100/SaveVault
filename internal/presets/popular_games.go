@@ -231,8 +231,7 @@ func buildCompactIndex(full map[string]string) map[string]string {
 }
 
 func manifestCompactIndex() map[string]string {
-	// Ensure base index is initialized first.
-	_ = manifestNameIndex()
+	base := manifestNameIndex()
 	nameIndexMu.RLock()
 	cached := nameCompactIndexCache
 	nameIndexMu.RUnlock()
@@ -242,7 +241,7 @@ func manifestCompactIndex() map[string]string {
 	nameIndexMu.Lock()
 	defer nameIndexMu.Unlock()
 	if nameCompactIndexCache == nil {
-		nameCompactIndexCache = buildCompactIndex(nameIndexCache)
+		nameCompactIndexCache = buildCompactIndex(base)
 	}
 	return nameCompactIndexCache
 }

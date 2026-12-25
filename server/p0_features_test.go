@@ -418,7 +418,6 @@ func TestTenantSelfPortalAndClientDevicesAndSnapshotLockDelete(t *testing.T) {
 		t.Fatalf("other tenant session should be revoked on password change, got %d", otherCheckRec.Code)
 	}
 
-	// 8. Repeated wrong currentPassword attempts on /v1/self/password are rate-limited (429).
 	var gotRateLimit bool
 	for attempt := 0; attempt < 20; attempt++ {
 		badPw := httptest.NewRequest(http.MethodPost, "/v1/self/password", strings.NewReader(`{"currentPassword":"wrongpass","newPassword":"newbobsecret10"}`))

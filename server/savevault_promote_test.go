@@ -482,7 +482,6 @@ func TestCleanupRemovedArchivesDoesNotDoubleSubtractQuotaLedger(t *testing.T) {
 	c1 := putConflictFrom("conf-1", "dev-a", conf1)
 	c2 := putConflictFrom("conf-2", "dev-b", conf2)
 
-	// Delete historical snapshot snap-1.
 	req := saveVaultScopeRequest(t, http.MethodDelete, httpServer.URL+"/v1/savevault/scopes/pc/quota-game/snapshots/"+first.ID, nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -493,7 +492,6 @@ func TestCleanupRemovedArchivesDoesNotDoubleSubtractQuotaLedger(t *testing.T) {
 		t.Fatalf("delete snap-1 status = %d", resp.StatusCode)
 	}
 
-	// Promote c2 and clear c1.
 	resp, body := adminDo(t, http.MethodPost, httpServer.URL+"/admin/api/savevault/scopes/pc/quota-game/promote",
 		map[string]any{"snapshot": c2.ID, "expectedHead": second.ID, "clearConflicts": true})
 	if resp.StatusCode != http.StatusOK {

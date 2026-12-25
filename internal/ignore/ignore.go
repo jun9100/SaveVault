@@ -155,7 +155,6 @@ func globMatch(glob, name string) bool {
 	pSegs := strings.Split(glob, "/")
 	nSegs := strings.Split(name, "/")
 	pn, nn := len(pSegs), len(nSegs)
-	// dp[i][j] reports whether pSegs[i:] matches nSegs[j:].
 	dp := make([][]bool, pn+1)
 	for i := range dp {
 		dp[i] = make([]bool, nn+1)

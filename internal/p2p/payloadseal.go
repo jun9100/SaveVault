@@ -29,9 +29,10 @@ import (
 
 // sealForPeer encrypts a payload for one peer.
 //
-// Reports false when there is no shared key — a pairing made before key
-// exchange existed. The caller sends plaintext then, exactly as before, rather
-// than failing a sync that has always worked.
+// Reports (nil, false, nil) when there is no shared key or the peer has not yet
+// proved it can decrypt, so legacy pairings continue in plaintext. Returns a
+// non-nil error if encryption fails for a keyed peer so callers refuse to fall
+// back to plaintext.
 func (e *Engine) sealForPeer(peerID string, plain []byte) ([]byte, bool, error) {
 	if len(plain) == 0 {
 		return nil, false, nil

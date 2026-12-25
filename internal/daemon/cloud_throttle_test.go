@@ -197,7 +197,6 @@ func TestCloudUploadThrottleStoppedAndStaleTimerAndReschedule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Stale timer callback targeting a superseded entry must not flush the new entry.
 	oldEntry := &pendingCloudUpload{zipPath: saveFile, remoteName: "fh5__main__old.zip"}
 	newEntry := &pendingCloudUpload{zipPath: saveFile, remoteName: "fh5__main__new.zip"}
 	d.cloudThrottle.mu.Lock()
@@ -212,7 +211,6 @@ func TestCloudUploadThrottleStoppedAndStaleTimerAndReschedule(t *testing.T) {
 		t.Fatal("stale timer callback flushed a newer pending entry")
 	}
 
-	// 2. Switching from deferOnPlay (nil timer) to minInterval reschedules a timer.
 	settings, err := d.Store.GetSettings()
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +244,6 @@ func TestCloudUploadThrottleStoppedAndStaleTimerAndReschedule(t *testing.T) {
 		t.Fatal("expected minInterval branch to schedule a timer when existing entry had nil timer")
 	}
 
-	// 3. Stopped throttle ignores late auto-upload enqueue calls without spawning uploads.
 	d.FlushAllPendingCloudUploads(true)
 	if _, err := d.Snapshots.Create("fh5", "", true); err != nil {
 		t.Fatal(err)

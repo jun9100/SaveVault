@@ -28,8 +28,6 @@ func normalizePathEntry(p string) string {
 	return strings.TrimRight(strings.TrimSpace(p), "/")
 }
 
-// writeAliases links `os` to the installed binary.
-// Symlinks are free here, unlike on Windows.
 // aliasNames are the short spellings installed beside the binary. They are
 // symlinks here, so they carry no suffix.
 var aliasNames = []string{"os"}
