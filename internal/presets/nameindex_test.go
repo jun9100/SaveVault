@@ -10,10 +10,12 @@ func resetNameIndex(t *testing.T) {
 	t.Helper()
 	nameIndexMu.Lock()
 	nameIndexCache = nil
+	nameCompactIndexCache = nil
 	nameIndexMu.Unlock()
 	t.Cleanup(func() {
 		nameIndexMu.Lock()
 		nameIndexCache = nil
+		nameCompactIndexCache = nil
 		nameIndexMu.Unlock()
 	})
 }
@@ -120,6 +122,7 @@ func TestAScanAdoptsTheManifestItLoaded(t *testing.T) {
 	// and it is a real state: a build whose embedded index failed to parse.
 	nameIndexMu.Lock()
 	nameIndexCache = map[string]string{}
+	nameCompactIndexCache = nil
 	nameIndexMu.Unlock()
 
 	sc.Scan(nil)

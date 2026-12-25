@@ -497,3 +497,37 @@ func TestRestoreForeignRejectsInvalidAssignments(t *testing.T) {
 		})
 	}
 }
+
+func TestRestoreForeignRejectsSymlinkArchiveWithoutClearingSave(t *testing.T) {
+	env := setup(t)
+	writeSave(t, env.saveDir, "slot1.sav", "keep-me")
+	before := foreignTree(t, env.saveDir)
+
+	zipPath := filepath.Join(t.TempDir(), "symlink.zip")
+	f, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	hdr := &zip.FileHeader{Name: "evil-link", Method: zip.Store}
+	hdr.SetMode(os.ModeSymlink | 0o777)
+	w, err := zw.CreateHeader(hdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("/etc/passwd")); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = env.mgr.RestoreForeign("game1", zipPath, []ForeignAssignment{{ArchiveLocation: ForeignPCRoot}}, ignore.Rules{}, "safety")
+	if err == nil || !errors.Is(err, ErrForeignArchive) {
+		t.Fatalf("expected ErrForeignArchive for symlink entry, got %v", err)
+	}
+	sameForeignTree(t, before, foreignTree(t, env.saveDir))
+}

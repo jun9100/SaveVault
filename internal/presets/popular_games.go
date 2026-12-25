@@ -212,10 +212,10 @@ func inferAppIDFromName(name string, index map[string]string) string {
 // collides more readily — "Portal 2" and "Portal2" are the same game, but so
 // are a lot of pairs that are not — and the ambiguity rule below has to be
 // applied over the compacted keys to be worth anything.
-func manifestCompactIndex() map[string]string {
-	index := map[string]string{}
+func buildCompactIndex(full map[string]string) map[string]string {
+	index := make(map[string]string, len(full))
 	ambiguous := map[string]bool{}
-	for key, appID := range manifestNameIndex() {
+	for key, appID := range full {
 		compact := strings.ReplaceAll(key, " ", "")
 		if compact == "" || ambiguous[compact] {
 			continue
@@ -228,6 +228,23 @@ func manifestCompactIndex() map[string]string {
 		index[compact] = appID
 	}
 	return index
+}
+
+func manifestCompactIndex() map[string]string {
+	// Ensure base index is initialized first.
+	_ = manifestNameIndex()
+	nameIndexMu.RLock()
+	cached := nameCompactIndexCache
+	nameIndexMu.RUnlock()
+	if cached != nil {
+		return cached
+	}
+	nameIndexMu.Lock()
+	defer nameIndexMu.Unlock()
+	if nameCompactIndexCache == nil {
+		nameCompactIndexCache = buildCompactIndex(nameIndexCache)
+	}
+	return nameCompactIndexCache
 }
 
 func buildNameIndex(games []indexedGame) map[string]string {
@@ -274,8 +291,9 @@ func buildNameIndex(games []indexedGame) map[string]string {
 // copy is the fallback, so a first run before any download still names what it
 // can.
 var (
-	nameIndexMu    sync.RWMutex
-	nameIndexCache map[string]string
+	nameIndexMu           sync.RWMutex
+	nameIndexCache        map[string]string
+	nameCompactIndexCache map[string]string
 )
 
 func manifestNameIndex() map[string]string {
@@ -289,6 +307,7 @@ func manifestNameIndex() map[string]string {
 	nameIndexMu.Lock()
 	if nameIndexCache == nil {
 		nameIndexCache = built
+		nameCompactIndexCache = nil
 	}
 	cached = nameIndexCache
 	nameIndexMu.Unlock()
@@ -319,5 +338,6 @@ func adoptManifestForNaming(games []indexedGame) {
 	defer nameIndexMu.Unlock()
 	if len(built) > len(current) {
 		nameIndexCache = built
+		nameCompactIndexCache = nil
 	}
 }

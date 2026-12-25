@@ -96,7 +96,6 @@ func (d *Daemon) enqueueCloudUpload(zipPath, remoteFileName string) {
 	d.cloudThrottle.mu.Lock()
 	if d.cloudThrottle.stopped {
 		d.cloudThrottle.mu.Unlock()
-		d.startCloudUpload(zipPath, remoteFileName)
 		return
 	}
 	if d.cloudThrottle.pending == nil {
@@ -133,13 +132,19 @@ func (d *Daemon) enqueueCloudUpload(zipPath, remoteFileName string) {
 				if existing != nil {
 					existing.zipPath = zipPath
 					existing.remoteName = remoteFileName
+					if existing.timer == nil {
+						entry := existing
+						entry.timer = time.AfterFunc(wait, func() {
+							d.flushPendingCloudUploadIfEntry(gameID, entry)
+						})
+					}
 				} else {
 					entry := &pendingCloudUpload{
 						zipPath:    zipPath,
 						remoteName: remoteFileName,
 					}
 					entry.timer = time.AfterFunc(wait, func() {
-						d.FlushPendingCloudUpload(gameID)
+						d.flushPendingCloudUploadIfEntry(gameID, entry)
 					})
 					d.cloudThrottle.pending[gameID] = entry
 				}
@@ -158,6 +163,31 @@ func (d *Daemon) enqueueCloudUpload(zipPath, remoteFileName string) {
 	d.cloudThrottle.lastSent[gameID] = now
 	d.cloudThrottle.mu.Unlock()
 	d.startCloudUpload(zipPath, remoteFileName)
+}
+
+func (d *Daemon) flushPendingCloudUploadIfEntry(gameID string, expected *pendingCloudUpload) {
+	d.cloudThrottle.mu.Lock()
+	entry := d.cloudThrottle.pending[gameID]
+	if entry == nil || entry != expected {
+		d.cloudThrottle.mu.Unlock()
+		return
+	}
+	if entry.timer != nil {
+		entry.timer.Stop()
+		entry.timer = nil
+	}
+	delete(d.cloudThrottle.pending, gameID)
+	if d.cloudThrottle.lastSent == nil {
+		d.cloudThrottle.lastSent = map[string]time.Time{}
+	}
+	d.cloudThrottle.lastSent[gameID] = d.cloudThrottle.clock()
+	zipPath, remoteName := entry.zipPath, entry.remoteName
+	d.cloudThrottle.mu.Unlock()
+
+	if !snapshot.ArchiveExists(zipPath) {
+		return
+	}
+	d.startCloudUpload(zipPath, remoteName)
 }
 
 // FlushPendingCloudUpload sends the latest coalesced cloud upload for gameID,

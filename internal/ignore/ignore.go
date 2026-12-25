@@ -54,6 +54,7 @@ func Parse(text string) Rules {
 				continue
 			}
 		}
+		line = strings.ReplaceAll(line, "\\", "/")
 		if strings.HasSuffix(line, "/") {
 			p.dirOnly = true
 			line = strings.TrimSuffix(line, "/")
@@ -68,7 +69,6 @@ func Parse(text string) Rules {
 		if strings.Contains(line, "/") {
 			p.anchored = true
 		}
-		line = strings.ReplaceAll(line, "\\", "/")
 		if line == "" {
 			continue
 		}
@@ -145,52 +145,35 @@ func (p pattern) coversParent(rel string) bool {
 }
 
 // globMatch matches a pattern against a path, where "*" stops at a slash and
-// "**" crosses them, as in a .gitignore. path.Match gives the first; the
-// second is handled by splitting on "**" and matching the parts in order.
+// "**" matches zero or more path segments, as in a .gitignore.
 func globMatch(glob, name string) bool {
 	if !strings.Contains(glob, "**") {
 		ok, err := path.Match(glob, name)
 		return err == nil && ok
 	}
 
-	parts := strings.Split(glob, "**")
-	rest := name
-	for i, part := range parts {
-		part = strings.Trim(part, "/")
-		if part == "" {
-			continue
-		}
-		idx := indexSegmentMatch(rest, part, i == 0)
-		if idx < 0 {
-			return false
-		}
-		rest = idx2rest(rest, idx, part)
+	pSegs := strings.Split(glob, "/")
+	nSegs := strings.Split(name, "/")
+	pn, nn := len(pSegs), len(nSegs)
+	// dp[i][j] reports whether pSegs[i:] matches nSegs[j:].
+	dp := make([][]bool, pn+1)
+	for i := range dp {
+		dp[i] = make([]bool, nn+1)
 	}
-	return true
-}
-
-// indexSegmentMatch finds where part matches inside name on segment
-// boundaries. mustStart requires the match at the very beginning.
-func indexSegmentMatch(name, part string, mustStart bool) int {
-	segments := strings.Split(name, "/")
-	partLen := len(strings.Split(part, "/"))
-	for start := 0; start+partLen <= len(segments); start++ {
-		if mustStart && start != 0 {
-			return -1
+	dp[pn][nn] = true
+	for i := pn - 1; i >= 0; i-- {
+		if pSegs[i] == "**" {
+			dp[i][nn] = dp[i+1][nn]
 		}
-		candidate := strings.Join(segments[start:start+partLen], "/")
-		if ok, err := path.Match(part, candidate); err == nil && ok {
-			return start
+		for j := nn - 1; j >= 0; j-- {
+			if pSegs[i] == "**" {
+				dp[i][j] = dp[i+1][j] || dp[i][j+1]
+				continue
+			}
+			if ok, err := path.Match(pSegs[i], nSegs[j]); err == nil && ok {
+				dp[i][j] = dp[i+1][j+1]
+			}
 		}
 	}
-	return -1
-}
-
-func idx2rest(name string, idx int, part string) string {
-	segments := strings.Split(name, "/")
-	partLen := len(strings.Split(part, "/"))
-	if idx+partLen >= len(segments) {
-		return ""
-	}
-	return strings.Join(segments[idx+partLen:], "/")
+	return dp[0][0]
 }
