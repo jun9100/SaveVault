@@ -218,8 +218,8 @@ func (d *Daemon) FlushPendingCloudUpload(gameID string) {
 }
 
 // FlushAllPendingCloudUploads sends every currently deferred/throttled upload
-// and stops all pending timers. When shutdown is true, future calls bypass
-// deferral so Stop can drain cleanly.
+// and stops all pending timers. When shutdown is true, future auto-upload
+// enqueue calls are ignored so Stop can drain cleanly.
 func (d *Daemon) FlushAllPendingCloudUploads(shutdown bool) {
 	d.cloudThrottle.mu.Lock()
 	if shutdown {

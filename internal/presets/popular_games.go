@@ -241,6 +241,9 @@ func manifestCompactIndex() map[string]string {
 	nameIndexMu.Lock()
 	defer nameIndexMu.Unlock()
 	if nameCompactIndexCache == nil {
+		if nameIndexCache != nil {
+			base = nameIndexCache
+		}
 		nameCompactIndexCache = buildCompactIndex(base)
 	}
 	return nameCompactIndexCache
