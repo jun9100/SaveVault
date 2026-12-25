@@ -62,8 +62,8 @@
     }
   }
 
-  function nameOf(item) {
-    return $games[item.gameId]?.name || item.gameId;
+  function nameOf(item, map) {
+    return map[item.gameId]?.name || item.gameId;
   }
 
   function gameFor(item) {
@@ -125,7 +125,7 @@
           {/if}
         </div>
         <div class="gone-body">
-          <div class="gone-title">{nameOf(item)}</div>
+          <div class="gone-title">{nameOf(item, $games)}</div>
           <div class="gone-text">{$t(notice.key, notice.params)}</div>
           {#if notice.hintKey}
             <div class="gone-hint">{$t(notice.hintKey, notice.params)}</div>

@@ -492,7 +492,7 @@ class Plugin:
             return {"success": False, "error": f"unknown resolution {resolution}"}
         try:
             await _request_async(
-                f"/api/games/{game_id}/resolve-conflict",
+                f"/api/games/{urllib.parse.quote(game_id, safe='')}/resolve-conflict",
                 method="POST",
                 body={"peerId": peer_id, "resolution": resolution},
                 timeout=30,

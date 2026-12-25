@@ -15,7 +15,7 @@
   import PauseButton from '../components/PauseButton.svelte';
   import { setupState, setupSteps, decideSetupFor } from '../lib/setup.js';
   import { settings } from '../lib/stores.js';
-  import { t, segments } from '../lib/i18n.js';
+  import { t, trError, segments } from '../lib/i18n.js';
   import ScanSearch from 'lucide-svelte/icons/scan-search';
   import RefreshCw from 'lucide-svelte/icons/refresh-cw';
   import FolderPlus from 'lucide-svelte/icons/folder-plus';

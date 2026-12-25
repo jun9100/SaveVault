@@ -55,11 +55,10 @@
   $: filteredGames = $visibleGames.filter((g) => g.name.toLowerCase().includes(filter.toLowerCase()));
   $: activeSyncs = Object.values($syncActivity).filter((s) => s.state === 'running').length;
 
-  function badgeFor(id) {
-    if (id === 'devices' && $pairingRequests.length > 0) return $pairingRequests.length;
-    if (id === 'home' && $conflictCount > 0) return $conflictCount;
-    return 0;
-  }
+  $: navBadges = {
+    devices: $pairingRequests.length,
+    home: $conflictCount
+  };
 
   function initials(name) {
     return name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -80,8 +79,8 @@
       <button class:active={$view.name === item.id} on:click={() => navigate(item.id)}>
         <svelte:component this={item.icon} size={17} strokeWidth={1.8} />
         <span>{$t(item.labelKey)}</span>
-        {#if badgeFor(item.id)}
-          <span class="nav-badge">{badgeFor(item.id)}</span>
+        {#if navBadges[item.id]}
+          <span class="nav-badge">{navBadges[item.id]}</span>
         {/if}
       </button>
     {/each}
