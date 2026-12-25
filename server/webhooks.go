@@ -370,16 +370,24 @@ func newWebhookHTTPClient() *http.Client {
 	}
 }
 
+func sanitizeWebhookError(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s: %w", ue.Op, ue.Err)
+	}
+	return err
+}
+
 func (s *server) sendWebhookSync(ctx context.Context, ch webhookChannel, notice webhookNotification) (int, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, webhookTimeout)
 	defer cancel()
 	req, err := buildWebhookRequest(reqCtx, ch, notice)
 	if err != nil {
-		return 0, err
+		return 0, sanitizeWebhookError(err)
 	}
 	resp, err := s.webhookClient.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, sanitizeWebhookError(err)
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))

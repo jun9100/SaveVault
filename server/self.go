@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,19 @@ import (
 	"strings"
 	"time"
 )
+
+type selfContextKey struct{}
+
+type selfRequestContext struct {
+	sess  sessionRecord
+	user  userRecord
+	vault *server
+}
+
+func selfFromRequest(req *http.Request) selfRequestContext {
+	ctx, _ := req.Context().Value(selfContextKey{}).(selfRequestContext)
+	return ctx
+}
 
 // handleClientDeviceList lets an authenticated sync client (shared or device
 // token) inspect paired devices and storage quota for its own vault.
@@ -261,6 +275,73 @@ func (r *vaultRegistry) tenantSessionFromRequest(request *http.Request) (session
 	return sess, user, vault, true
 }
 
+func (r *vaultRegistry) selfAuthedMux() *http.ServeMux {
+	r.selfOnce.Do(func() {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /v1/self/overview", func(w http.ResponseWriter, req *http.Request) {
+			sc := selfFromRequest(req)
+			r.handleSelfOverview(w, req, sc.vault, sc.user)
+		})
+		mux.HandleFunc("POST /v1/self/password", func(w http.ResponseWriter, req *http.Request) {
+			sc := selfFromRequest(req)
+			r.handleSelfPassword(w, req, sc.sess, sc.user)
+		})
+		mux.HandleFunc("GET /v1/self/devices", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleDeviceTokenList(w, req)
+		})
+		mux.HandleFunc("POST /v1/self/devices/{id}/revoke", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleRevokeDeviceToken(w, req)
+		})
+		mux.HandleFunc("DELETE /v1/self/devices/{id}", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleDeleteDeviceToken(w, req)
+		})
+		mux.HandleFunc("GET /v1/self/pairings", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleListPairings(w, req)
+		})
+		mux.HandleFunc("POST /v1/self/pairings", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleCreatePairing(w, req)
+		})
+		mux.HandleFunc("DELETE /v1/self/pairings/{id}", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleDeletePairing(w, req)
+		})
+		mux.HandleFunc("GET /v1/self/savevault/games", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleAdminListSaveVaultGames(w, req)
+		})
+		mux.HandleFunc("GET /v1/self/savevault/scopes/{type}/{game}", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleSaveVaultScopeDetail(w, req)
+		})
+		mux.HandleFunc("GET /v1/self/savevault/covers/{sha256}", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleSaveVaultCover(w, req)
+		})
+		mux.HandleFunc("GET /v1/self/savevault/files/{type}/{name}/download", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleDownloadSaveVaultArchive(w, req)
+		})
+		mux.HandleFunc("PUT /v1/self/savevault/scopes/{type}/{game}/snapshots/{snapshot}/lock", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handlePutSaveVaultSnapshotLock(w, req)
+		})
+		mux.HandleFunc("DELETE /v1/self/savevault/scopes/{type}/{game}/snapshots/{snapshot}/lock", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleDeleteSaveVaultSnapshotLock(w, req)
+		})
+		mux.HandleFunc("DELETE /v1/self/savevault/scopes/{type}/{game}/snapshots/{snapshot}", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleDeleteSaveVaultScopeSnapshot(w, req)
+		})
+		mux.HandleFunc("POST /v1/self/savevault/scopes/{type}/{game}/promote", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handlePromoteSaveVaultScopeSnapshot(w, req)
+		})
+		mux.HandleFunc("POST /v1/self/savevault/scopes/{type}/{game}/conflicts/clear", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleClearSaveVaultScopeConflicts(w, req)
+		})
+		mux.HandleFunc("GET /v1/self/profile/metadata", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handleGetProfileMetadata(w, req)
+		})
+		mux.HandleFunc("PUT /v1/self/profile/metadata", func(w http.ResponseWriter, req *http.Request) {
+			selfFromRequest(req).vault.handlePutProfileMetadata(w, req)
+		})
+		r.selfMux = mux
+	})
+	return r.selfMux
+}
+
 func (r *vaultRegistry) serveSelfRoutes(w http.ResponseWriter, request *http.Request, defaultVault *server) bool {
 	if !strings.HasPrefix(request.URL.Path, "/v1/self/") && request.URL.Path != "/v1/self" {
 		return false
@@ -288,32 +369,8 @@ func (r *vaultRegistry) serveSelfRoutes(w http.ResponseWriter, request *http.Req
 			return
 		}
 
-		mux := http.NewServeMux()
-		mux.HandleFunc("GET /v1/self/overview", func(w http.ResponseWriter, req *http.Request) {
-			r.handleSelfOverview(w, req, vault, user)
-		})
-		mux.HandleFunc("POST /v1/self/password", func(w http.ResponseWriter, req *http.Request) {
-			r.handleSelfPassword(w, req, sess, user)
-		})
-		mux.HandleFunc("GET /v1/self/devices", vault.handleDeviceTokenList)
-		mux.HandleFunc("POST /v1/self/devices/{id}/revoke", vault.handleRevokeDeviceToken)
-		mux.HandleFunc("DELETE /v1/self/devices/{id}", vault.handleDeleteDeviceToken)
-		mux.HandleFunc("GET /v1/self/pairings", vault.handleListPairings)
-		mux.HandleFunc("POST /v1/self/pairings", vault.handleCreatePairing)
-		mux.HandleFunc("DELETE /v1/self/pairings/{id}", vault.handleDeletePairing)
-
-		mux.HandleFunc("GET /v1/self/savevault/games", vault.handleAdminListSaveVaultGames)
-		mux.HandleFunc("GET /v1/self/savevault/scopes/{type}/{game}", vault.handleSaveVaultScopeDetail)
-		mux.HandleFunc("GET /v1/self/savevault/covers/{sha256}", vault.handleSaveVaultCover)
-		mux.HandleFunc("GET /v1/self/savevault/files/{type}/{name}/download", vault.handleDownloadSaveVaultArchive)
-		mux.HandleFunc("PUT /v1/self/savevault/scopes/{type}/{game}/snapshots/{snapshot}/lock", vault.handlePutSaveVaultSnapshotLock)
-		mux.HandleFunc("DELETE /v1/self/savevault/scopes/{type}/{game}/snapshots/{snapshot}/lock", vault.handleDeleteSaveVaultSnapshotLock)
-		mux.HandleFunc("DELETE /v1/self/savevault/scopes/{type}/{game}/snapshots/{snapshot}", vault.handleDeleteSaveVaultScopeSnapshot)
-		mux.HandleFunc("POST /v1/self/savevault/scopes/{type}/{game}/promote", vault.handlePromoteSaveVaultScopeSnapshot)
-		mux.HandleFunc("POST /v1/self/savevault/scopes/{type}/{game}/conflicts/clear", vault.handleClearSaveVaultScopeConflicts)
-		mux.HandleFunc("GET /v1/self/profile/metadata", vault.handleGetProfileMetadata)
-		mux.HandleFunc("PUT /v1/self/profile/metadata", vault.handlePutProfileMetadata)
-		mux.ServeHTTP(w, req)
+		ctx := context.WithValue(req.Context(), selfContextKey{}, selfRequestContext{sess: sess, user: user, vault: vault})
+		r.selfAuthedMux().ServeHTTP(w, req.WithContext(ctx))
 	})).ServeHTTP(w, request)
 	return true
 }
@@ -443,6 +500,12 @@ func (r *vaultRegistry) handleSelfOverview(w http.ResponseWriter, _ *http.Reques
 }
 
 func (r *vaultRegistry) handleSelfPassword(w http.ResponseWriter, request *http.Request, sess sessionRecord, user userRecord) {
+	now := time.Now()
+	address := r.clientIP(request)
+	if r.userLogins.blocked(address, now) {
+		writeError(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
+		return
+	}
 	var body struct {
 		CurrentPassword string `json:"currentPassword"`
 		NewPassword     string `json:"newPassword"`
@@ -455,9 +518,15 @@ func (r *vaultRegistry) handleSelfPassword(w http.ResponseWriter, request *http.
 		return
 	}
 	if _, err := r.Authenticate(user.Username, body.CurrentPassword); err != nil {
+		if errors.Is(err, errLoginBusy) {
+			writeError(w, http.StatusTooManyRequests, err.Error())
+			return
+		}
+		r.userLogins.fail(address, now)
 		writeError(w, http.StatusUnauthorized, "current password is incorrect")
 		return
 	}
+	r.userLogins.reset(address)
 	if err := r.setPassword(user.Username, body.NewPassword, sess.ID); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

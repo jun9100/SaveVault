@@ -71,6 +71,8 @@ type vaultRegistry struct {
 	vaults    map[string]*server
 	handlerMu sync.Mutex
 	handlers  map[*server]http.Handler
+	selfOnce  sync.Once
+	selfMux   *http.ServeMux
 
 	usersMu sync.Mutex
 	users   userState

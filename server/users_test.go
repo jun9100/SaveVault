@@ -252,3 +252,69 @@ func TestAdminCanCreateAndRemoveUsersOverHTTP(t *testing.T) {
 		t.Fatal("a removed user must not authenticate")
 	}
 }
+
+func TestDeleteDisabledUserAfterRestartRevokesDeviceTokens(t *testing.T) {
+	root := t.TempDir()
+	reg, err := newVaultRegistry(root, "default-token", 8<<20, serverOptions{adminToken: "admin-token"})
+	if err != nil {
+		t.Fatalf("newVaultRegistry: %v", err)
+	}
+	user, err := reg.CreateUser("grace", "s3cret-pass", "", 0, time.Time{})
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	vault, err := reg.Vault(user.VaultID)
+	if err != nil {
+		t.Fatalf("vault: %v", err)
+	}
+	rawToken, rec, err := newDeviceTokenRecord(time.Now().UTC(), "Odin3", "odin3-dev", "pairing")
+	if err != nil {
+		t.Fatalf("newDeviceTokenRecord: %v", err)
+	}
+	vault.tokensMu.Lock()
+	next := vault.deviceTokens.clone()
+	next.Tokens[rec.ID] = rec
+	if err := vault.persistDeviceTokens(next); err != nil {
+		vault.tokensMu.Unlock()
+		t.Fatalf("persistDeviceTokens: %v", err)
+	}
+	vault.deviceTokens = next
+	vault.tokensMu.Unlock()
+
+	disabled := userStatusDisabled
+	if _, err := reg.UpdateUser("grace", userPatch{Status: &disabled}); err != nil {
+		t.Fatalf("disable user: %v", err)
+	}
+	reg.Close()
+
+	// Restart while user is disabled: vault must still load so deletion revokes device tokens.
+	restarted, err := newVaultRegistry(root, "default-token", 8<<20, serverOptions{adminToken: "admin-token"})
+	if err != nil {
+		t.Fatalf("restart registry: %v", err)
+	}
+	t.Cleanup(restarted.Close)
+	rh := restarted.handler()
+
+	blockedReq := httptest.NewRequest(http.MethodGet, "/v1/auth/whoami", nil)
+	blockedReq.Header.Set("Authorization", "Bearer "+rawToken)
+	blockedRec := httptest.NewRecorder()
+	rh.ServeHTTP(blockedRec, blockedReq)
+	if blockedRec.Code != http.StatusUnauthorized {
+		t.Fatalf("disabled user's device token must be rejected, got %d", blockedRec.Code)
+	}
+
+	// Non-purge delete must revoke stored device tokens.
+	if err := restarted.DeleteUser("grace"); err != nil {
+		t.Fatalf("delete user: %v", err)
+	}
+	if _, err := restarted.CreateUser("grace", "new-s3cret-pass", "", 0, time.Time{}); err != nil {
+		t.Fatalf("recreate user: %v", err)
+	}
+	oldTokReq := httptest.NewRequest(http.MethodGet, "/v1/auth/whoami", nil)
+	oldTokReq.Header.Set("Authorization", "Bearer "+rawToken)
+	oldTokRec := httptest.NewRecorder()
+	rh.ServeHTTP(oldTokRec, oldTokReq)
+	if oldTokRec.Code != http.StatusUnauthorized {
+		t.Fatalf("old device token must stay revoked after user delete + recreate, got %d", oldTokRec.Code)
+	}
+}

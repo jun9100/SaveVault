@@ -417,4 +417,24 @@ func TestTenantSelfPortalAndClientDevicesAndSnapshotLockDelete(t *testing.T) {
 	if otherCheckRec.Code != http.StatusUnauthorized {
 		t.Fatalf("other tenant session should be revoked on password change, got %d", otherCheckRec.Code)
 	}
+
+	// 8. Repeated wrong currentPassword attempts on /v1/self/password are rate-limited (429).
+	var gotRateLimit bool
+	for attempt := 0; attempt < 20; attempt++ {
+		badPw := httptest.NewRequest(http.MethodPost, "/v1/self/password", strings.NewReader(`{"currentPassword":"wrongpass","newPassword":"newbobsecret10"}`))
+		badPw.Header.Set(selfCSRFHeader, "1")
+		badPw.AddCookie(tenantCookie)
+		badPwRec := httptest.NewRecorder()
+		h.ServeHTTP(badPwRec, badPw)
+		if badPwRec.Code == http.StatusTooManyRequests {
+			gotRateLimit = true
+			break
+		}
+		if badPwRec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401 or 429, got %d", attempt, badPwRec.Code)
+		}
+	}
+	if !gotRateLimit {
+		t.Fatal("expected /v1/self/password to rate-limit repeated wrong currentPassword attempts")
+	}
 }

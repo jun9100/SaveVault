@@ -92,6 +92,24 @@ func saveVaultPruneScopeWithRetention(stored saveVaultScopeState, keep, keepDays
 	return next, removed
 }
 
+// saveVaultReferencedArchiveSet returns every archive name still referenced by
+// any scope of the same type in state in a single pass.
+func saveVaultReferencedArchiveSet(state saveVaultNativeState, kind string) map[string]struct{} {
+	referenced := make(map[string]struct{})
+	prefix := kind + "\x00"
+	for key, scope := range state.Scopes {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		for _, snapshot := range scope.Snapshots {
+			if snapshot.Archive != "" {
+				referenced[snapshot.Archive] = struct{}{}
+			}
+		}
+	}
+	return referenced
+}
+
 // saveVaultArchiveReferencedInState reports whether any scope of the same type
 // in state still names the archive. Prune uses the post-removal state so an
 // archive shared by a removed and a retained version is never deleted.
@@ -145,6 +163,7 @@ func (s *server) handleSaveVaultScopePrune(w http.ResponseWriter, r *http.Reques
 
 	// An archive can back more than one version, so collect each candidate once
 	// and only after checking the state that would remain.
+	referenced := saveVaultReferencedArchiveSet(nextState, kind)
 	archives := make([]string, 0, len(removedIDs))
 	seen := make(map[string]struct{}, len(removedIDs))
 	for _, id := range removedIDs {
@@ -156,7 +175,7 @@ func (s *server) handleSaveVaultScopePrune(w http.ResponseWriter, r *http.Reques
 			continue
 		}
 		seen[archive] = struct{}{}
-		if !saveVaultArchiveReferencedInState(nextState, kind, archive) {
+		if _, stillReferenced := referenced[archive]; !stillReferenced {
 			archives = append(archives, archive)
 		}
 	}

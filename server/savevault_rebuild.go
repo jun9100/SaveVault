@@ -80,12 +80,7 @@ func (s *server) rebuildSaveVaultHeadsFromArchives(dryRun bool) (rebuildReport, 
 			if current, ok := newest[key]; ok && current.stamp >= millis {
 				continue
 			}
-			digest, err := s.saveVaultArchiveDigestLocked(kind, archiveName)
-			if err != nil {
-				report.Orphaned++
-				continue
-			}
-			newest[key] = candidate{kind: kind, gameID: gameID, snapshot: parts[2], archive: archiveName, digest: digest, stamp: millis}
+			newest[key] = candidate{kind: kind, gameID: gameID, snapshot: parts[2], archive: archiveName, stamp: millis}
 		}
 	}
 
@@ -106,6 +101,14 @@ func (s *server) rebuildSaveVaultHeadsFromArchives(dryRun bool) (rebuildReport, 
 			if snapshot, ok := stored.Snapshots[stored.Head]; ok && s.saveVaultArchiveExistsLocked(item.kind, snapshot.Archive) {
 				continue
 			}
+		}
+		if !dryRun {
+			digest, err := s.saveVaultArchiveDigestLocked(item.kind, item.archive)
+			if err != nil {
+				report.Orphaned++
+				continue
+			}
+			item.digest = digest
 		}
 		report.Rebuilt++
 		report.Details = append(report.Details, item.kind+"/"+item.gameID+" -> "+item.snapshot)

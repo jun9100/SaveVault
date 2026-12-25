@@ -473,14 +473,14 @@ func (r *vaultRegistry) setPassword(username, password, exceptSessionID string) 
 }
 
 // restoreUsers recreates the vault routing table after a restart.
+// Disabled users' vaults are still loaded so deletion revokes stored device
+// tokens and admin/quota views avoid recursive disk walks; auth checks block
+// disabled accounts at every request boundary.
 func (r *vaultRegistry) restoreUsers() error {
 	if err := r.loadUsers(); err != nil {
 		return err
 	}
 	for _, record := range r.Users() {
-		if record.Status != userStatusActive {
-			continue
-		}
 		if _, err := r.vaultWithMeta(record.VaultID, record.Token, record.Username, record.QuotaBytes); err != nil {
 			return err
 		}

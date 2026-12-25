@@ -649,39 +649,53 @@ function modal(html, { className = "", onClose = null } = {}) {
   root.innerHTML = `<div class="modal ${className}" role="dialog" aria-modal="true">${html}</div>`;
   root.hidden = false;
   let closed = false;
+  const onKey = (event) => {
+    if (event.key === "Escape") close();
+  };
   const close = () => {
     if (closed) return;
     closed = true;
+    document.removeEventListener("keydown", onKey);
     if (activeModalClose === close) activeModalClose = null;
     root.hidden = true;
     root.innerHTML = "";
     if (onClose) onClose();
   };
   activeModalClose = close;
+  document.addEventListener("keydown", onKey);
   root.onclick = (event) => { if (event.target === root) close(); };
   return { root, close };
 }
 
 function confirmDialog({ title, message, confirm = "确认", danger = false }) {
   return new Promise((resolve) => {
+    let settled = false;
+    const settle = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
     const { root, close } = modal(`
       <h2>${esc(title)}</h2><p>${message}</p>
       <div class="modal-actions">
         <button class="btn" type="button" data-answer="no">取消</button>
         <button class="btn ${danger ? "danger solid" : "primary"}" type="button" data-answer="yes">${esc(confirm)}</button>
-      </div>`);
-    const finish = (value) => { close(); document.removeEventListener("keydown", onKey); resolve(value); };
-    const onKey = (event) => { if (event.key === "Escape") finish(false); };
-    document.addEventListener("keydown", onKey);
+      </div>`, { onClose: () => settle(false) });
+    const finish = (value) => { settle(value); close(); };
     root.querySelectorAll("[data-answer]").forEach((button) =>
       button.addEventListener("click", () => finish(button.dataset.answer === "yes")));
-    root.onclick = (event) => { if (event.target === root) finish(false); };
     root.querySelector('[data-answer="yes"]').focus();
   });
 }
 
 function promptDialog({ title, label, value = "", placeholder = "", hint = "", maxlength = 80 }) {
   return new Promise((resolve) => {
+    let settled = false;
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
     const { root, close } = modal(`
       <h2>${esc(title)}</h2>
       <form class="form">
@@ -693,13 +707,11 @@ function promptDialog({ title, label, value = "", placeholder = "", hint = "", m
           <button class="btn" type="button" data-cancel>取消</button>
           <button class="btn primary" type="submit">保存</button>
         </div>
-      </form>`);
+      </form>`, { onClose: () => settle(null) });
     const input = root.querySelector("input");
-    const finish = (result) => { close(); resolve(result); };
+    const finish = (result) => { settle(result); close(); };
     root.querySelector("[data-cancel]").onclick = () => finish(null);
     root.querySelector("form").onsubmit = (event) => { event.preventDefault(); finish(input.value.trim()); };
-    root.onclick = (event) => { if (event.target === root) finish(null); };
-    input.addEventListener("keydown", (event) => { if (event.key === "Escape") finish(null); });
     input.focus();
     input.select();
   });
@@ -3538,7 +3550,7 @@ async function renderSelfSaves() {
   const games = store.selfGames;
   main.innerHTML = `
     ${pageHead("我的存档", `共 ${games.length} 款游戏 · 点击进入查看时间线、加锁、回滚或清理历史版本。`)}
-    ${games.length ? `<div class="games-grid">${games.map((game) => {
+    ${games.length ? `<div class="game-grid">${games.map((game) => {
       const title = gameTitle(game);
       const scopes = game.scopes || [];
       const first = scopes[0];
@@ -3548,8 +3560,8 @@ async function renderSelfSaves() {
       const latest = scopes.map((s) => s.lastReceivedAt).filter(Boolean).sort().pop();
       const href = first ? `#/self/saves/${encodeURIComponent(first.type)}/${encodeURIComponent(first.gameId)}` : "#/self/saves";
       return `<a class="card game-card" href="${href}">
-        <div class="game-card-top">${coverBlock(title, coverUrl)}
-          <div class="game-card-meta"><strong>${esc(title)}</strong>
+        <div class="game-card-head">${coverBlock(title, coverUrl)}
+          <div class="game-card-copy"><strong class="game-card-name">${esc(title)}</strong>
             <div class="game-card-tags"><span class="tag accent">${esc(saveVaultTypeLabel(game.type))}</span>${scopes.length > 1 ? `<span class="tag">${scopes.length} 个位置</span>` : ""}</div>
           </div></div>
         <div class="game-card-stats">
