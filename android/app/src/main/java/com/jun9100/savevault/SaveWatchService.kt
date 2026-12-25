@@ -38,8 +38,16 @@ class SaveWatchService : Service() {
     private var destroyed = false
 
     private val flush = Runnable {
-        if (destroyed || !SaveWatchPolicy.shouldUpload(applicationContext)) return@Runnable
-        AutoBackupScheduler(applicationContext).requestImmediateBackup(REASON_WATCH)
+        if (destroyed || ioExecutor.isShutdown) return@Runnable
+        runCatching {
+            ioExecutor.execute {
+                if (destroyed || !SaveWatchPolicy.shouldUpload(applicationContext)) return@execute
+                handler.post {
+                    if (destroyed) return@post
+                    AutoBackupScheduler(applicationContext).requestImmediateBackup(REASON_WATCH)
+                }
+            }
+        }
     }
 
     override fun onCreate() {
@@ -55,10 +63,6 @@ class SaveWatchService : Service() {
                 return START_NOT_STICKY
             }
             else -> {
-                if (!SaveWatchPolicy.shouldUpload(applicationContext)) {
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
                 startForegroundWithNotification()
                 val dirs = if (intent == null) {
                     SaveWatchPolicy.watchedDirectories(applicationContext)
@@ -67,20 +71,29 @@ class SaveWatchService : Service() {
                         SaveWatchPolicy.saveWatchedDirectories(applicationContext, it)
                     }
                 }
-                ioExecutor.execute {
-                    if (destroyed) return@execute
-                    val watchTargets = resolveWatchTargets(dirs)
-                    handler.post {
-                        if (destroyed) return@post
-                        if (watchTargets.isEmpty()) {
-                            stopObservers()
-                            watched = emptyList()
-                            stopSelf()
-                            return@post
-                        }
-                        if (watchTargets != watched) {
-                            stopObservers()
-                            startObservers(watchTargets)
+                if (!destroyed && !ioExecutor.isShutdown) {
+                    runCatching {
+                        ioExecutor.execute {
+                            if (destroyed) return@execute
+                            if (!SaveWatchPolicy.shouldUpload(applicationContext)) {
+                                handler.post { if (!destroyed) stopSelf() }
+                                return@execute
+                            }
+                            val watchTargets = resolveWatchTargets(dirs)
+                            handler.post {
+                                if (destroyed) return@post
+                                if (watchTargets.isEmpty()) {
+                                    stopObservers()
+                                    watched = emptyList()
+                                    stopSelf()
+                                    return@post
+                                }
+                                if (watchTargets != watched) {
+                                    stopObservers()
+                                    startObservers(watchTargets)
+                                    startForegroundWithNotification()
+                                }
+                            }
                         }
                     }
                 }
