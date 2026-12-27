@@ -82,15 +82,24 @@ func ZipRootsCapturing(primary string, extra map[string]string, outPath string) 
 	if err != nil {
 		return nil, nil, err
 	}
-	defer f.Close()
 	w := newSnapshotWriter(f)
+	closed := false
+	defer func() {
+		if !closed {
+			_ = w.Close()
+			_ = f.Close()
+			_ = os.Remove(outPath)
+		}
+	}()
 
 	primarySkipped, primaryFiles, err := archiveInto(w, primary, "", "")
 	skipped = append(skipped, primarySkipped...)
 	captured = append(captured, primaryFiles...)
 	if err != nil {
-		w.Close()
 		return skipped, captured, fmt.Errorf("archive save folder: %w", err)
+	}
+	if len(primaryFiles) == 0 && len(primarySkipped) > 0 {
+		return skipped, captured, fmt.Errorf("archive save folder: no files could be read (%d unreadable)", len(primarySkipped))
 	}
 
 	for _, name := range names {
@@ -106,7 +115,14 @@ func ZipRootsCapturing(primary string, extra map[string]string, outPath string) 
 			skipped = append(skipped, path)
 		}
 	}
-	return skipped, captured, w.Close()
+	if closeErr := w.Close(); closeErr != nil {
+		return skipped, captured, closeErr
+	}
+	if closeErr := f.Close(); closeErr != nil {
+		return skipped, captured, closeErr
+	}
+	closed = true
+	return skipped, captured, nil
 }
 
 // archiveInto writes one directory tree into an open zip under prefix.

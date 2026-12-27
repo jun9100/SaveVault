@@ -124,7 +124,13 @@ func (p oneDrive) list() ([]CloudFile, error) {
 	next := p.s.Endpoints.Graph + "/v1.0/me/drive/special/approot/children"
 	var files []CloudFile
 	for page := 0; page < maxListPages && next != ""; page++ {
-		req, _ := http.NewRequest(http.MethodGet, next, nil)
+		req, err := http.NewRequest(http.MethodGet, next, nil)
+		if err != nil {
+			return nil, fmt.Errorf("OneDrive: invalid next page URL: %w", err)
+		}
+		if page > 0 && !sameOriginURL(p.s.Endpoints.Graph, next) {
+			return nil, fmt.Errorf("OneDrive: refusing next page link on different origin")
+		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		var out struct {
 			Value []struct {
@@ -165,6 +171,16 @@ func (p oneDrive) download(fileName, localPath string) error {
 		return fmt.Errorf("OneDrive: %w", err)
 	}
 	return nil
+}
+
+func sameOriginURL(baseRaw, nextRaw string) bool {
+	baseU, err1 := url.Parse(baseRaw)
+	nextU, err2 := url.Parse(nextRaw)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return strings.EqualFold(baseU.Scheme, nextU.Scheme) &&
+		strings.EqualFold(baseU.Host, nextU.Host)
 }
 
 func (p oneDrive) remove(f CloudFile) error {

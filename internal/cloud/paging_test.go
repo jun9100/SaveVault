@@ -188,3 +188,26 @@ func TestDriveListThatNeverEndsIsAnError(t *testing.T) {
 		t.Fatalf("a listing that never ended came back as %d files and no error", len(files))
 	}
 }
+
+func TestOneDriveRejectsCrossOriginNextLink(t *testing.T) {
+	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"value":           []map[string]any{{"name": "g__main__snap_1.zip", "size": 10, "file": map[string]any{}}},
+			"@odata.nextLink": "https://evil.example.invalid/steal-token",
+		})
+	}))
+	defer graph.Close()
+
+	svc, s := newTestService(t)
+	setCloudConfig(t, s, func(c *store.CloudConfig) {
+		c.Enabled = true
+		c.Provider = "onedrive"
+		c.AccessToken = "secret-bearer"
+		c.ExpiryTimeMs = time.Now().UnixMilli() + 3600_000
+	})
+	svc.Endpoints.Graph = graph.URL
+
+	if _, err := svc.List(); err == nil {
+		t.Fatal("expected cross-origin @odata.nextLink to be rejected")
+	}
+}
