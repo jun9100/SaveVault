@@ -462,14 +462,12 @@ func TestServerCoverQuotaStagingGCAndDeviceCap(t *testing.T) {
 	}
 	defer srv.Close()
 
-	// Oversized cover must fail with errSaveVaultQuotaExceeded and leave ledger clean.
 	bigCover := bytes.Repeat([]byte("C"), 5000)
 	bigDigest := sha256.Sum256(bigCover)
 	if _, err := srv.storeSaveVaultCover(hex.EncodeToString(bigDigest[:]), bigCover); err == nil {
 		t.Fatal("expected quota error for oversized cover")
 	}
 
-	// Small cover succeeds once and stays idempotent without double-counting quota.
 	smallCover := bytes.Repeat([]byte("D"), 512)
 	smallDigest := sha256.Sum256(smallCover)
 	smallHex := hex.EncodeToString(smallDigest[:])
@@ -486,7 +484,6 @@ func TestServerCoverQuotaStagingGCAndDeviceCap(t *testing.T) {
 		t.Fatalf("idempotent cover write mutated quota ledger: %d != %d", srv.usedBytes(), usedAfterFirst)
 	}
 
-	// Orphaned .chunk- / .assemble- / .cover- staging files older than 24h are cleaned by maintenance.
 	staleTime := time.Now().Add(-48 * time.Hour)
 	for _, p := range []string{
 		filepath.Join(srv.chunksRoot(), "aa", ".chunk-stale"),
@@ -511,7 +508,6 @@ func TestServerCoverQuotaStagingGCAndDeviceCap(t *testing.T) {
 		t.Fatalf("TemporaryRemoved = %d, want >= 3", report.TemporaryRemoved)
 	}
 
-	// Device registry caps at maxKnownDevices and evicts oldest unaliased devices.
 	srv.mu.Lock()
 	base := time.Now().UTC().Add(-time.Hour)
 	for i := 0; i < maxKnownDevices; i++ {
