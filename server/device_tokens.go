@@ -843,7 +843,7 @@ func (s *server) handlePairClaim(w http.ResponseWriter, r *http.Request) {
 	s.deviceTokens = nextTokens
 	delete(s.pairings, claimedID)
 
-	device := s.dashboard.Devices[request.DeviceID]
+	device, known := s.dashboard.Devices[request.DeviceID]
 	device.ID = request.DeviceID
 	if name != "" {
 		device.Name = name
@@ -858,6 +858,11 @@ func (s *server) handlePairClaim(w http.ResponseWriter, r *http.Request) {
 	device.Auth = "device"
 	device.TokenID = record.ID
 	nextDashboard := s.dashboard.clone()
+	if !known {
+		for len(nextDashboard.Devices) >= maxKnownDevices {
+			evictOldestDevice(nextDashboard.Devices)
+		}
+	}
 	nextDashboard.Devices[request.DeviceID] = device
 	if err := s.persistDashboard(nextDashboard); err != nil {
 		slog.Warn("record paired device", "device", request.DeviceID, "error", err)

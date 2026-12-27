@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -33,6 +34,7 @@ class CoverRepository(context: Context) {
     private val directory = File(context.filesDir, "covers")
 
     suspend fun load(presentation: GamePresentation): Bitmap? = withContext(Dispatchers.IO) {
+        val generation = cacheGeneration.get()
         val memKey = memoryCacheKey(presentation)
         memKey?.let { memoryCache.get(it) }?.let { return@withContext it }
         var cacheable = true
@@ -54,7 +56,7 @@ class CoverRepository(context: Context) {
                         ?: presentation.emulatorPackages.firstNotNullOfOrNull(::appIcon)
                 }
             }
-        if (loaded != null && memKey != null && cacheable) {
+        if (loaded != null && memKey != null && cacheable && cacheGeneration.get() == generation) {
             memoryCache.put(memKey, loaded)
         }
         loaded
@@ -71,7 +73,10 @@ class CoverRepository(context: Context) {
         val target = File(directory, "ppsspp-${gameId.lowercase()}.jpg")
         if (target.isFile) return false
         val saved = writeScaled(BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false, target)
-        if (saved) memoryCache.evictAll()
+        if (saved) {
+            cacheGeneration.incrementAndGet()
+            memoryCache.evictAll()
+        }
         return saved
     }
 
@@ -89,6 +94,7 @@ class CoverRepository(context: Context) {
             writeScaled(bitmap, customFile(gameKey))
         }
         if (saved) {
+            cacheGeneration.incrementAndGet()
             memoryCache.remove("k:$gameKey")
             withContext(Dispatchers.Main) { revision++ }
         }
@@ -98,6 +104,7 @@ class CoverRepository(context: Context) {
     suspend fun clearCustomCover(gameKey: String) {
         val deleted = withContext(Dispatchers.IO) { customFile(gameKey).delete() }
         if (deleted) {
+            cacheGeneration.incrementAndGet()
             memoryCache.remove("k:$gameKey")
             withContext(Dispatchers.Main) { revision++ }
         }
@@ -245,9 +252,12 @@ class CoverRepository(context: Context) {
             private set
 
         fun bumpRevision() {
+            cacheGeneration.incrementAndGet()
             memoryCache.evictAll()
             revision++
         }
+
+        private val cacheGeneration = AtomicInteger(0)
 
         private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_CACHE_KB) {
             override fun sizeOf(key: String, value: Bitmap): Int =

@@ -176,11 +176,31 @@ func (p oneDrive) download(fileName, localPath string) error {
 func sameOriginURL(baseRaw, nextRaw string) bool {
 	baseU, err1 := url.Parse(baseRaw)
 	nextU, err2 := url.Parse(nextRaw)
-	if err1 != nil || err2 != nil {
+	if err1 != nil || err2 != nil || baseU.Scheme == "" || baseU.Host == "" || nextU.Scheme == "" || nextU.Host == "" {
 		return false
 	}
-	return strings.EqualFold(baseU.Scheme, nextU.Scheme) &&
-		strings.EqualFold(baseU.Host, nextU.Host)
+	if nextU.User != nil {
+		return false
+	}
+	if !strings.EqualFold(baseU.Scheme, nextU.Scheme) {
+		return false
+	}
+	return strings.EqualFold(baseU.Hostname(), nextU.Hostname()) &&
+		effectivePort(baseU) == effectivePort(nextU)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
 }
 
 func (p oneDrive) remove(f CloudFile) error {

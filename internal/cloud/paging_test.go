@@ -211,3 +211,23 @@ func TestOneDriveRejectsCrossOriginNextLink(t *testing.T) {
 		t.Fatal("expected cross-origin @odata.nextLink to be rejected")
 	}
 }
+
+func TestSameOriginURLNormalizationAndUserInfo(t *testing.T) {
+	cases := []struct {
+		base, next string
+		want       bool
+	}{
+		{"https://graph.microsoft.com", "https://graph.microsoft.com:443/v1.0/me/drive", true},
+		{"https://graph.microsoft.com:443", "https://GRAPH.MICROSOFT.COM/v1.0/next", true},
+		{"http://example.com", "http://example.com:80/next", true},
+		{"https://graph.microsoft.com", "https://u:@graph.microsoft.com/v1.0/next", false},
+		{"https://graph.microsoft.com", "https://graph.microsoft.com:8443/v1.0/next", false},
+		{"https://graph.microsoft.com", "//graph.microsoft.com/v1.0/next", false},
+		{"https://graph.microsoft.com", "http://graph.microsoft.com/v1.0/next", false},
+	}
+	for _, tc := range cases {
+		if got := sameOriginURL(tc.base, tc.next); got != tc.want {
+			t.Errorf("sameOriginURL(%q, %q) = %v, want %v", tc.base, tc.next, got, tc.want)
+		}
+	}
+}

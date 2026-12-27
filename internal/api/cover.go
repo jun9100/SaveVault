@@ -188,11 +188,17 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	if appID != "" {
 		data, err = s.fetchCover(r.Context(), appID, portrait)
 	}
+	if r.Context().Err() != nil {
+		return
+	}
 	if err != nil {
 		if fb, fbErr := s.fetchFallbackCover(cacheKey, name, appID, portrait); fbErr == nil {
 			s.writeCoverMaybeExplicit(w, cacheKey, fb)
 			return
 		}
+	}
+	if r.Context().Err() != nil {
+		return
 	}
 	if err != nil {
 		// A non-200 (e.g. 404) just means this game has no cover art — normal.
