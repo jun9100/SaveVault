@@ -274,7 +274,7 @@ class GameSaveClientTest {
                         "parent": null,
                         "contentDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
                         "createdAt": "2026-10-26T00:00:00Z",
-                        "receivedAt": null,
+                        "receivedAt": "2026-10-26T00:01:00Z",
                         "device": null,
                         "deviceName": null,
                         "platform": null,
@@ -298,7 +298,7 @@ class GameSaveClientTest {
         val head = member.head
         assertNotNull(head)
         assertEquals("", head!!.parent)
-        assertEquals("", head.receivedAt)
+        assertEquals("2026-10-26T00:01:00Z", head.receivedAt)
         assertEquals("", head.device)
         assertEquals("", head.deviceName)
         assertEquals("", head.platform)
