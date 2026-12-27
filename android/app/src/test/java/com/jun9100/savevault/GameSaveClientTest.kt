@@ -246,6 +246,64 @@ class GameSaveClientTest {
             server.close()
         }
     }
+
+    @Test
+    fun parseGamesTreatsExplicitJsonNullFieldsAsEmptyStrings() {
+        val client = GameSaveClient(
+            GameSaveConfig(enabled = true, serviceUrl = "http://127.0.0.1:8788", syncKey = "sync-key"),
+            GameSaveDeviceIdentity("odin2", "Odin2"),
+        )
+        val body = """
+            {
+              "games": [
+                {
+                  "key": null,
+                  "type": "switch",
+                  "name": null,
+                  "scopes": [
+                    {
+                      "type": "switch",
+                      "gameId": "switch-0100000000010000",
+                      "link": null,
+                      "name": null,
+                      "snapshotCount": 1,
+                      "conflictCount": 0,
+                      "head": {
+                        "id": "snap_1730000000000--dev-odin2",
+                        "archive": "switch-0100000000010000__main__snap_1730000000000--dev-odin2.zip",
+                        "parent": null,
+                        "contentDigest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                        "createdAt": "2026-10-26T00:00:00Z",
+                        "receivedAt": null,
+                        "device": null,
+                        "deviceName": null,
+                        "platform": null,
+                        "conflict": false,
+                        "conflictOf": null,
+                        "locked": false
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val games = client.parseGames(body)
+        assertEquals(1, games.size)
+        assertEquals("", games.single().key)
+        assertEquals("", games.single().name)
+        val member = games.single().members.single()
+        assertEquals("", member.link)
+        assertEquals("", member.name)
+        val head = member.head
+        assertNotNull(head)
+        assertEquals("", head!!.parent)
+        assertEquals("", head.receivedAt)
+        assertEquals("", head.device)
+        assertEquals("", head.deviceName)
+        assertEquals("", head.platform)
+        assertEquals("", head.conflictOf)
+    }
 }
 
 /** Small HTTP server keeps the native contract test independent of WebDAV or a real NAS. */

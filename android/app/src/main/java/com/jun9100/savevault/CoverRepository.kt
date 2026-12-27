@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -32,26 +33,46 @@ class CoverRepository(context: Context) {
     private val directory = File(context.filesDir, "covers")
 
     suspend fun load(presentation: GamePresentation): Bitmap? = withContext(Dispatchers.IO) {
-        presentation.gameKey?.let { decode(customFile(it)) }?.let { return@withContext it }
-        presentation.coverCacheKey?.let { decode(File(directory, "$it.jpg")) }?.let { return@withContext it }
-
-        val searched = presentation.steamSearchName?.let(::steamAppIdByName)
-        val (cacheKey, urls) = if (searched != null) {
-            "steam-$searched" to presentation.copy(steamAppId = searched).coverUrls
-        } else {
-            presentation.coverCacheKey to presentation.coverUrls
+        val memKey = memoryCacheKey(presentation)
+        memKey?.let { memoryCache.get(it) }?.let { return@withContext it }
+        var cacheable = true
+        val loaded = presentation.gameKey?.let { decode(customFile(it)) }
+            ?: presentation.coverCacheKey?.let { decode(File(directory, "$it.jpg")) }
+            ?: run {
+                val searched = presentation.steamSearchName?.let(::steamAppIdByName)
+                val (cacheKey, urls) = if (searched != null) {
+                    "steam-$searched" to presentation.copy(steamAppId = searched).coverUrls
+                } else {
+                    presentation.coverCacheKey to presentation.coverUrls
+                }
+                val downloaded = if (cacheKey != null && urls.isNotEmpty()) download(cacheKey, urls) else null
+                if (downloaded != null) {
+                    downloaded
+                } else {
+                    cacheable = urls.isEmpty() && presentation.steamSearchName == null
+                    presentation.androidPackageName?.let(::appIcon)
+                        ?: presentation.emulatorPackages.firstNotNullOfOrNull(::appIcon)
+                }
+            }
+        if (loaded != null && memKey != null && cacheable) {
+            memoryCache.put(memKey, loaded)
         }
-        val downloaded = if (cacheKey != null && urls.isNotEmpty()) download(cacheKey, urls) else null
-        downloaded
-            ?: presentation.androidPackageName?.let(::appIcon)
-            ?: presentation.emulatorPackages.firstNotNullOfOrNull(::appIcon)
+        loaded
     }
+
+    private fun memoryCacheKey(presentation: GamePresentation): String? =
+        presentation.gameKey?.let { "k:$it" }
+            ?: presentation.coverCacheKey?.let { "c:$it" }
+            ?: presentation.androidPackageName?.let { "p:$it" }
+            ?: presentation.steamSearchName?.let { "s:$it" }
 
     /** Copies a PSP save's icon so the game has a cover without the save folder being read again. */
     fun savePspIcon(gameId: String, bytes: ByteArray): Boolean {
         val target = File(directory, "ppsspp-${gameId.lowercase()}.jpg")
         if (target.isFile) return false
-        return writeScaled(BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false, target)
+        val saved = writeScaled(BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return false, target)
+        if (saved) memoryCache.evictAll()
+        return saved
     }
 
     fun hasPspIcon(gameId: String): Boolean = File(directory, "ppsspp-${gameId.lowercase()}.jpg").isFile
@@ -68,6 +89,7 @@ class CoverRepository(context: Context) {
             writeScaled(bitmap, customFile(gameKey))
         }
         if (saved) {
+            memoryCache.remove("k:$gameKey")
             withContext(Dispatchers.Main) { revision++ }
         }
         return saved
@@ -76,6 +98,7 @@ class CoverRepository(context: Context) {
     suspend fun clearCustomCover(gameKey: String) {
         val deleted = withContext(Dispatchers.IO) { customFile(gameKey).delete() }
         if (deleted) {
+            memoryCache.remove("k:$gameKey")
             withContext(Dispatchers.Main) { revision++ }
         }
     }
@@ -222,7 +245,13 @@ class CoverRepository(context: Context) {
             private set
 
         fun bumpRevision() {
+            memoryCache.evictAll()
             revision++
+        }
+
+        private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_CACHE_KB) {
+            override fun sizeOf(key: String, value: Bitmap): Int =
+                maxOf(1, value.allocationByteCount / 1024)
         }
 
         private val client: OkHttpClient by lazy {
@@ -234,6 +263,7 @@ class CoverRepository(context: Context) {
                 .build()
         }
 
+        private const val MAX_MEMORY_CACHE_KB = 12 * 1024
         private const val MAX_PICKED_BYTES = 20 * 1024 * 1024
         private const val SEARCH_CACHE_MILLIS = 7L * 24L * 60L * 60L * 1000L
         private const val BUFFER_SIZE = 16 * 1024
