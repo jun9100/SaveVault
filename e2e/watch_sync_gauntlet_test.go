@@ -50,6 +50,24 @@ func fileSHA(t *testing.T, path string) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
+func latestSnapshotHasFile(td *testutil.TestDaemon, gameID, relPath, content string) bool {
+	snaps, err := td.Daemon.Store.ListSnapshots(gameID, "main")
+	if err != nil || len(snaps) == 0 {
+		return false
+	}
+	wantHash := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+	files, err := td.Daemon.Store.SnapshotFiles(snaps[0].ID)
+	if err != nil {
+		return false
+	}
+	for _, f := range files {
+		if f.Root == "" && f.Path == relPath && f.Hash == wantHash {
+			return true
+		}
+	}
+	return false
+}
+
 // TestWatchAutoSyncChain is the headline test: a file written on A must
 // arrive on B with ZERO manual sync calls — watcher → debounce →
 // auto-snapshot → auto-sync → peer pull, the whole production chain.
@@ -69,16 +87,21 @@ func TestWatchAutoSyncChain(t *testing.T) {
 	// Creation propagates hands-free.
 	a.WriteSave("auto.sav", "created by watcher")
 	if !testutil.WaitFor(45*time.Second, func() bool {
-		return b.ReadSave("auto.sav") == "created by watcher"
+		return b.ReadSave("auto.sav") == "created by watcher" &&
+			latestSnapshotHasFile(a, gameID, "auto.sav", "created by watcher")
 	}) {
 		t.Fatal("new file never auto-synced to B (watch→snapshot→sync chain broken)")
 	}
 
-	// Modification propagates hands-free.
+	// Modification propagates hands-free. Wait for A's own auto-snapshot of v2
+	// as well as B's copy: if B's post-pull watcher happened to fetch v2 off A
+	// mid-debounce, deleting before A snapshots v2 would record a deletion of v1
+	// and ComputeWithDeletions would rightly pull B's v2 back.
 	time.Sleep(1100 * time.Millisecond) // mtime second boundary
 	a.WriteSave("auto.sav", "modified v2")
 	if !testutil.WaitFor(45*time.Second, func() bool {
-		return b.ReadSave("auto.sav") == "modified v2"
+		return b.ReadSave("auto.sav") == "modified v2" &&
+			latestSnapshotHasFile(a, gameID, "auto.sav", "modified v2")
 	}) {
 		t.Fatal("modification never auto-synced to B")
 	}
