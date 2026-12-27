@@ -14,7 +14,11 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
+	"time"
 )
 
 func p2AdminReq(t *testing.T, method, url string, body io.Reader, contentType string) *http.Request {
@@ -446,4 +450,96 @@ func tamperTarGzEntry(t *testing.T, archive []byte, target string, replacement [
 	_ = tw.Close()
 	_ = gzOut.Close()
 	return out.Bytes()
+}
+
+func TestServerCoverQuotaStagingGCAndDeviceCap(t *testing.T) {
+	srv, err := newServerWithOptions(t.TempDir(), "sync-token", 16<<20, serverOptions{
+		adminToken: "admin-secret",
+		quotaBytes: 4096,
+	})
+	if err != nil {
+		t.Fatalf("newServer: %v", err)
+	}
+	defer srv.Close()
+
+	// Oversized cover must fail with errSaveVaultQuotaExceeded and leave ledger clean.
+	bigCover := bytes.Repeat([]byte("C"), 5000)
+	bigDigest := sha256.Sum256(bigCover)
+	if _, err := srv.storeSaveVaultCover(hex.EncodeToString(bigDigest[:]), bigCover); err == nil {
+		t.Fatal("expected quota error for oversized cover")
+	}
+
+	// Small cover succeeds once and stays idempotent without double-counting quota.
+	smallCover := bytes.Repeat([]byte("D"), 512)
+	smallDigest := sha256.Sum256(smallCover)
+	smallHex := hex.EncodeToString(smallDigest[:])
+	created, err := srv.storeSaveVaultCover(smallHex, smallCover)
+	if err != nil || !created {
+		t.Fatalf("first storeSaveVaultCover: created=%v err=%v", created, err)
+	}
+	usedAfterFirst := srv.usedBytes()
+	createdAgain, err := srv.storeSaveVaultCover(smallHex, smallCover)
+	if err != nil || createdAgain {
+		t.Fatalf("second storeSaveVaultCover: created=%v err=%v", createdAgain, err)
+	}
+	if srv.usedBytes() != usedAfterFirst {
+		t.Fatalf("idempotent cover write mutated quota ledger: %d != %d", srv.usedBytes(), usedAfterFirst)
+	}
+
+	// Orphaned .chunk- / .assemble- / .cover- staging files older than 24h are cleaned by maintenance.
+	staleTime := time.Now().Add(-48 * time.Hour)
+	for _, p := range []string{
+		filepath.Join(srv.chunksRoot(), "aa", ".chunk-stale"),
+		filepath.Join(srv.saveVaultDirectory(), "pc", ".assemble-stale"),
+		filepath.Join(srv.dataDir, saveVaultMetaDirectoryName, "covers", "aa", ".cover-stale"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("stale"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, staleTime, staleTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := srv.runMaintenance(false)
+	if err != nil {
+		t.Fatalf("runMaintenance: %v", err)
+	}
+	if report.TemporaryRemoved < 3 {
+		t.Fatalf("TemporaryRemoved = %d, want >= 3", report.TemporaryRemoved)
+	}
+
+	// Device registry caps at maxKnownDevices and evicts oldest unaliased devices.
+	srv.mu.Lock()
+	base := time.Now().UTC().Add(-time.Hour)
+	for i := 0; i < maxKnownDevices; i++ {
+		id := "dev-" + strconv.Itoa(i)
+		srv.dashboard.Devices[id] = deviceInfo{
+			ID:       id,
+			LastSeen: base.Add(time.Duration(i) * time.Second),
+		}
+	}
+	srv.dashboard.Devices["dev-0"] = deviceInfo{ID: "dev-0", Alias: "Pinned", LastSeen: base}
+	srv.mu.Unlock()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/device/heartbeat", nil)
+	req.Header.Set("X-SaveVault-Device-ID", "dev-overflow")
+	srv.recordDevice(req)
+
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if len(srv.dashboard.Devices) != maxKnownDevices {
+		t.Fatalf("devices len = %d, want %d", len(srv.dashboard.Devices), maxKnownDevices)
+	}
+	if _, ok := srv.dashboard.Devices["dev-overflow"]; !ok {
+		t.Fatal("new device should be recorded")
+	}
+	if _, ok := srv.dashboard.Devices["dev-0"]; !ok {
+		t.Fatal("aliased device should be preserved before unaliased devices")
+	}
+	if _, ok := srv.dashboard.Devices["dev-1"]; ok {
+		t.Fatal("oldest unaliased device dev-1 should have been evicted")
+	}
 }

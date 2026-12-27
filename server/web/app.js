@@ -493,7 +493,7 @@ async function showGameMetaDialog(gameKey, refreshedMeta = null) {
   const { root, close } = modal(`
     <h2>编辑游戏信息</h2>
     <div class="meta-editor-head">
-      ${coverBlock(title, cover?.url || "", "lg")}
+      ${coverBlock(title, cover?.url ? vaultQueryParam(cover.url) : "", "lg")}
       <div class="meta-editor-copy">
         <strong>${esc(title)}</strong>
         <code title="${esc(gameKey)}">${esc(middleEllipsis(gameKey, 32, 12))}</code>

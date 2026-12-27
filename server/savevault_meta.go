@@ -342,6 +342,8 @@ func saveVaultCoverFromImage(data []byte, maxDimension int) (saveVaultMetaCover,
 	}, true
 }
 
+var errSaveVaultQuotaExceeded = errors.New("storage quota exceeded")
+
 func (s *server) storeSaveVaultCover(digest string, data []byte) (bool, error) {
 	path := s.saveVaultMetaCoverPath(digest)
 	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
@@ -368,10 +370,28 @@ func (s *server) storeSaveVaultCover(digest string, data []byte) (bool, error) {
 	if err := temporary.Close(); err != nil {
 		return false, err
 	}
-	if err := os.Rename(temporaryPath, path); err != nil {
-		return false, err
+
+	size := int64(len(data))
+	s.quotaMu.Lock()
+	if info, statErr := os.Stat(path); statErr == nil && info.Mode().IsRegular() {
+		s.quotaMu.Unlock()
+		return false, nil
 	}
-	s.adjustUsedBytes(int64(len(data)))
+	if !s.checkQuota(size) {
+		s.quotaMu.Unlock()
+		return false, errSaveVaultQuotaExceeded
+	}
+	linkErr := os.Link(temporaryPath, path)
+	if linkErr == nil {
+		s.adjustUsedBytes(size)
+	}
+	s.quotaMu.Unlock()
+	if linkErr != nil {
+		if errors.Is(linkErr, os.ErrExist) {
+			return false, nil
+		}
+		return false, linkErr
+	}
 	return true, nil
 }
 
@@ -410,6 +430,9 @@ func (s *server) applySaveVaultCustomCoverLocked(gameKey string, cover saveVault
 	}
 	created, err := s.storeSaveVaultCover(cover.SHA256, data)
 	if err != nil {
+		if errors.Is(err, errSaveVaultQuotaExceeded) {
+			return http.StatusInsufficientStorage, current, err
+		}
 		return http.StatusInternalServerError, current, err
 	}
 	next := s.saveVaultMeta.clone()
@@ -558,6 +581,10 @@ func (s *server) handlePutSaveVaultCustomCover(w http.ResponseWriter, r *http.Re
 	s.metaMu.Unlock()
 	s.saveVaultMu.Unlock()
 	if err != nil {
+		if errors.Is(err, errSaveVaultQuotaExceeded) {
+			writeError(w, http.StatusInsufficientStorage, "storage quota exceeded")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "cannot store SaveVault cover")
 		return
 	}
@@ -670,6 +697,10 @@ func (s *server) handleAdminSaveVaultGameMetaPut(w http.ResponseWriter, r *http.
 		s.metaMu.Unlock()
 		s.saveVaultMu.Unlock()
 		if err != nil {
+			if errors.Is(err, errSaveVaultQuotaExceeded) {
+				writeError(w, http.StatusInsufficientStorage, "storage quota exceeded")
+				return
+			}
 			writeError(w, http.StatusInternalServerError, "cannot store SaveVault cover")
 			return
 		}

@@ -223,6 +223,35 @@ func remoteHost(r *http.Request) string {
 	return host
 }
 
+const maxKnownDevices = 512
+
+func evictOldestDevice(devices map[string]deviceInfo) {
+	var victimID string
+	var victim deviceInfo
+	found := false
+	for id, candidate := range devices {
+		if !found {
+			victimID, victim, found = id, candidate, true
+			continue
+		}
+		victimAliased := victim.Alias != ""
+		candAliased := candidate.Alias != ""
+		if victimAliased != candAliased {
+			if !candAliased {
+				victimID, victim = id, candidate
+			}
+			continue
+		}
+		if candidate.LastSeen.Before(victim.LastSeen) ||
+			(candidate.LastSeen.Equal(victim.LastSeen) && id < victimID) {
+			victimID, victim = id, candidate
+		}
+	}
+	if found {
+		delete(devices, victimID)
+	}
+}
+
 func (s *server) recordDevice(r *http.Request) {
 	deviceID := requestDeviceID(r)
 	if deviceID == "" {
@@ -258,6 +287,11 @@ func (s *server) recordDevice(r *http.Request) {
 		}
 	}
 	next := s.dashboard.clone()
+	if !known {
+		for len(next.Devices) >= maxKnownDevices {
+			evictOldestDevice(next.Devices)
+		}
+	}
 	next.Devices[deviceID] = device
 	if err := s.persistDashboard(next); err != nil {
 		slog.Warn("record device", "device", deviceID, "error", err)
