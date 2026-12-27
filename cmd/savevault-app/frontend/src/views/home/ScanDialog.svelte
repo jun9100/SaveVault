@@ -36,6 +36,7 @@
   export let scanning = false;
 
   let open = false;
+  let scanSeq = 0;
   let scanResults = null;
   let scanFilter = '';
   let scanType = 'all';
@@ -54,6 +55,7 @@
   let expandedGroup = null;
 
   export async function start() {
+    const seq = ++scanSeq;
     scanning = true;
     open = true;
     scanResults = null;
@@ -61,20 +63,23 @@
     selectedCount = 0;
     try {
       const results = (await api.get('/api/presets/scan')) ?? [];
+      if (!open || seq !== scanSeq) return;
       // A list, always. Anything else is not a scan, and reading one as a
       // list failed with "i is not iterable" — which says nothing.
       if (!Array.isArray(results)) throw new Error($t('home.scan.badResponse'));
       fillMissingAppIds(results);
       scanResults = results;
     } catch (e) {
-      toast(trError(e.message), 'error');
+      if (open && seq === scanSeq) toast(trError(e.message), 'error');
     } finally {
-      scanning = false;
+      if (seq === scanSeq) scanning = false;
     }
   }
 
   function close() {
+    scanSeq++;
     open = false;
+    scanning = false;
     scanResults = null;
   }
 
@@ -91,6 +96,7 @@
   function excludeResult(item) {
     selected.delete(item.id);
     selected = selected;
+    selectedCount = selected.size;
     withUndo({
       message: $t('home.scan.excludeToast', { name: item.name }),
       keys: [`scan:${item.savePath}`],
