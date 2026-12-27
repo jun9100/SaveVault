@@ -327,6 +327,8 @@ func (s *server) handleAssembleChunks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	_, destStatErr := os.Stat(dest)
+	destExists := destStatErr == nil
 	chunkPaths := make([]string, 0, len(body.Chunks))
 	chunkHashes := make([]string, 0, len(body.Chunks))
 	var missing []string
@@ -353,7 +355,7 @@ func (s *server) handleAssembleChunks(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusRequestEntityTooLarge, "assembled archive exceeds configured size limit")
 			return
 		}
-		if quota > 0 && s.usedBytes()+totalEstimated > quota {
+		if !destExists && quota > 0 && s.usedBytes()+totalEstimated > quota {
 			writeError(w, http.StatusInsufficientStorage, "storage quota exceeded")
 			return
 		}

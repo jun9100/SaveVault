@@ -110,6 +110,7 @@ type RelayMessage struct {
 type pendingRequest struct {
 	ch     chan RelayMessage
 	peerID string
+	done   chan struct{}
 }
 
 // WanPeer is a device seen in the relay room.
@@ -211,6 +212,8 @@ func (w *WanClient) Connect() {
 	if w.cancelConn != nil {
 		w.cancelConn()
 	}
+	w.conn = nil
+	w.failPendingLocked()
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancelConn = cancel
 	w.state = "connecting"
@@ -246,6 +249,7 @@ func (w *WanClient) Disconnect() {
 	w.failures = 0
 	w.downSince = time.Time{}
 	w.connectedTo = ""
+	w.failPendingLocked()
 	w.mu.Unlock()
 
 	w.markWanPeersOffline()
@@ -443,6 +447,7 @@ func (w *WanClient) connectionLost(ctx context.Context, gen int, state, errMsg s
 	w.conn = nil
 	w.state = state
 	w.lastError = errMsg
+	w.failPendingLocked()
 	stopped := w.stopped
 	if w.downSince.IsZero() {
 		w.downSince = time.Now()
@@ -493,11 +498,23 @@ func (w *WanClient) connectionLost(ctx context.Context, gen int, state, errMsg s
 		// logs the outcome, so a cycle costs one line instead of three.
 	}
 
+	retryTimer := time.NewTimer(delay)
+	defer retryTimer.Stop()
+
 	select {
 	case <-ctx.Done():
 		// canceled by a newer Connect()/Disconnect(); they own the state now
-	case <-time.After(delay):
+	case <-retryTimer.C:
 		w.Connect()
+	}
+}
+
+func (w *WanClient) failPendingLocked() {
+	for id, pr := range w.pending {
+		if pr.done != nil {
+			close(pr.done)
+		}
+		delete(w.pending, id)
 	}
 }
 
@@ -649,7 +666,8 @@ func (w *WanClient) exchange(ctx context.Context, peerID, route, method string, 
 	}
 	msgID := fmt.Sprintf("msg_%d_%06d", time.Now().UnixMilli(), rand.Intn(1_000_000))
 	respCh := make(chan RelayMessage, 1)
-	w.pending[msgID] = pendingRequest{ch: respCh, peerID: peerID}
+	doneCh := make(chan struct{})
+	w.pending[msgID] = pendingRequest{ch: respCh, peerID: peerID, done: doneCh}
 	w.mu.Unlock()
 
 	defer func() {
@@ -684,10 +702,15 @@ func (w *WanClient) exchange(ctx context.Context, peerID, route, method string, 
 		}
 	}
 
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
 	select {
 	case <-ctx.Done():
 		return 0, nil, ctx.Err()
-	case <-time.After(timeout):
+	case <-doneCh:
+		return 0, nil, fmt.Errorf("WAN relay connection lost on route %s", route)
+	case <-timer.C:
 		return 0, nil, fmt.Errorf("WAN request timeout on route %s", route)
 	case resp := <-respCh:
 		return resp.Status, resp.Data, nil

@@ -116,7 +116,7 @@
   $: nextAt = auto && $settings?.lastVerifyMs ? $settings.lastVerifyMs + every * 86_400_000 : 0;
 
   const iso = (ms) => new Date(ms).toISOString();
-  const nameOf = (id) => $games[id]?.name ?? id;
+  const nameOf = (id, map) => map[id]?.name ?? id;
   // The damaged, by game: a list of every row reads as a wall of paths.
   $: byGame = Object.entries(
     (summary?.damaged ?? []).reduce((acc, s) => {
@@ -156,7 +156,7 @@
       <ul class="bygame">
         {#each byGame as [gameId, list] (gameId)}
           <li>
-            <button class="linklike" on:click={() => navigate('game', { gameId, snapshot: list[0].id })}>{nameOf(gameId)}</button>
+            <button class="linklike" on:click={() => navigate('game', { gameId, snapshot: list[0].id })}>{nameOf(gameId, $games)}</button>
             <span class="count"
               >{$t('settings.checks.gameDamaged', {
                 n: list.length,
@@ -184,7 +184,7 @@
           {#each summary.damaged as s (s.id)}
             <li>
               <button class="linklike" on:click={() => navigate('game', { gameId: s.gameId, snapshot: s.id })}>
-                {nameOf(s.gameId)} — {whenLabel(s.timestamp)}
+                {nameOf(s.gameId, $games)} — {whenLabel(s.timestamp)}
               </button>
               <span class="why">{trError(s.problem)}</span>
             </li>

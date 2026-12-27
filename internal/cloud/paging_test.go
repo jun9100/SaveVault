@@ -188,3 +188,46 @@ func TestDriveListThatNeverEndsIsAnError(t *testing.T) {
 		t.Fatalf("a listing that never ended came back as %d files and no error", len(files))
 	}
 }
+
+func TestOneDriveRejectsCrossOriginNextLink(t *testing.T) {
+	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"value":           []map[string]any{{"name": "g__main__snap_1.zip", "size": 10, "file": map[string]any{}}},
+			"@odata.nextLink": "https://evil.example.invalid/steal-token",
+		})
+	}))
+	defer graph.Close()
+
+	svc, s := newTestService(t)
+	setCloudConfig(t, s, func(c *store.CloudConfig) {
+		c.Enabled = true
+		c.Provider = "onedrive"
+		c.AccessToken = "secret-bearer"
+		c.ExpiryTimeMs = time.Now().UnixMilli() + 3600_000
+	})
+	svc.Endpoints.Graph = graph.URL
+
+	if _, err := svc.List(); err == nil {
+		t.Fatal("expected cross-origin @odata.nextLink to be rejected")
+	}
+}
+
+func TestSameOriginURLNormalizationAndUserInfo(t *testing.T) {
+	cases := []struct {
+		base, next string
+		want       bool
+	}{
+		{"https://graph.microsoft.com", "https://graph.microsoft.com:443/v1.0/me/drive", true},
+		{"https://graph.microsoft.com:443", "https://GRAPH.MICROSOFT.COM/v1.0/next", true},
+		{"http://example.com", "http://example.com:80/next", true},
+		{"https://graph.microsoft.com", "https://u:@graph.microsoft.com/v1.0/next", false},
+		{"https://graph.microsoft.com", "https://graph.microsoft.com:8443/v1.0/next", false},
+		{"https://graph.microsoft.com", "//graph.microsoft.com/v1.0/next", false},
+		{"https://graph.microsoft.com", "http://graph.microsoft.com/v1.0/next", false},
+	}
+	for _, tc := range cases {
+		if got := sameOriginURL(tc.base, tc.next); got != tc.want {
+			t.Errorf("sameOriginURL(%q, %q) = %v, want %v", tc.base, tc.next, got, tc.want)
+		}
+	}
+}

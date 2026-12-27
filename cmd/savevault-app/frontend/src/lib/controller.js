@@ -193,7 +193,6 @@ export function startController({ isOn, actions, win = globalThis.window, doc = 
     doc.removeEventListener('focusin', onFocusIn);
     win.removeEventListener('gamepadconnected', connect);
     win.removeEventListener('gamepaddisconnected', disconnect);
-    win.removeEventListener('gamepadconnected', connect);
     if (frame) win.cancelAnimationFrame(frame);
   };
 }

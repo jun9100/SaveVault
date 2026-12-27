@@ -221,12 +221,18 @@ func (s *server) runMaintenanceLocked(dryRun bool) (pruneReport, error) {
 	if err != nil {
 		return report, err
 	}
-	for _, tempDir := range []string{s.saveVaultNativeDirectory(), s.saveVaultDirectory()} {
+	tempDirs := []string{
+		s.saveVaultNativeDirectory(),
+		s.saveVaultDirectory(),
+		s.chunksRoot(),
+		filepath.Join(s.dataDir, saveVaultMetaDirectoryName, "covers"),
+	}
+	for _, tempDir := range tempDirs {
 		_ = filepath.WalkDir(tempDir, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil || entry.IsDir() {
 				return nil
 			}
-			if !strings.HasPrefix(entry.Name(), ".upload-") {
+			if !isStagingTempFile(entry.Name()) {
 				return nil
 			}
 			info, err := entry.Info()
@@ -245,13 +251,20 @@ func (s *server) runMaintenanceLocked(dryRun bool) (pruneReport, error) {
 		return report, err
 	}
 	report.Covers = covers
-	if !dryRun && (report.Snapshots > 0 || report.Objects > 0 || report.Covers > 0) {
+	if !dryRun && (report.Snapshots > 0 || report.Objects > 0 || report.Covers > 0 || report.TemporaryRemoved > 0) {
 		s.reconcileUsedBytes()
 		s.recordEventLocked(event{Kind: eventPrune, Detail: "removed " + itoa(report.Snapshots) +
 			" snapshots, " + itoa(report.Objects) + " objects, " + itoa(report.Covers) +
 			" covers, " + formatBytes(report.ReclaimedBytes)})
 	}
 	return report, nil
+}
+
+func isStagingTempFile(name string) bool {
+	return strings.HasPrefix(name, ".upload-") ||
+		strings.HasPrefix(name, ".assemble-") ||
+		strings.HasPrefix(name, ".chunk-") ||
+		strings.HasPrefix(name, ".cover-")
 }
 
 // maintenanceLoop periodically applies retention and collects garbage until ctx is cancelled.

@@ -358,7 +358,7 @@ func (s *Service) relayProxyURL() string {
 	if err != nil || settings.RelayURL == "" {
 		return "https://relay.opensave.org/api/oauth/token"
 	}
-	httpURL := strings.Replace(strings.Replace(settings.RelayURL, "wss://", "https://", 1), "ws://", "http://", 1)
+	httpURL := strings.Replace(strings.Replace(strings.TrimRight(settings.RelayURL, "/"), "wss://", "https://", 1), "ws://", "http://", 1)
 	return httpURL + "/api/oauth/token"
 }
 
@@ -380,7 +380,7 @@ func (s *Service) proxyTokenRequest(payload map[string]any) (tokenResponse, erro
 		return tokenResponse{}, fmt.Errorf("HTTP %d - %s", resp.StatusCode, body)
 	}
 	var tok tokenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCloudControlBodyBytes)).Decode(&tok); err != nil {
 		return tokenResponse{}, err
 	}
 	return tok, nil
@@ -400,7 +400,7 @@ func (s *Service) postTokenForm(tokenURL string, form url.Values) (tokenResponse
 		return tokenResponse{}, fmt.Errorf("HTTP %d - %s", resp.StatusCode, body)
 	}
 	var tok tokenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCloudControlBodyBytes)).Decode(&tok); err != nil {
 		return tokenResponse{}, err
 	}
 	return tok, nil
@@ -440,7 +440,7 @@ func (s *Service) fetchUserProfile(provider, accessToken string) string {
 			DisplayName string `json:"display_name"`
 		} `json:"name"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&profile); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCloudControlBodyBytes)).Decode(&profile); err != nil {
 		return fallback
 	}
 	for _, v := range []string{profile.Email, profile.Mail, profile.UserPrincipalName, profile.Name.DisplayName} {

@@ -424,10 +424,6 @@ class GameSaveClient(
         )
     }
 
-    /** AOSP org.json returns the literal string "null" from optString() when a field is JSON null. */
-    private fun JSONObject.optStringOrEmpty(key: String): String =
-        if (isNull(key)) "" else optString(key, "").trim()
-
     fun list(): Result<List<RemoteSnapshot>> = runCatching {
         execute(request(listEndpoint())).use { response ->
             requireSuccess(response, "列举 SaveVault 云端快照")
@@ -436,8 +432,8 @@ class GameSaveClient(
             buildList {
                 for (index in 0 until files.length()) {
                     val item = files.optJSONObject(index) ?: continue
-                    val type = item.optString("type").trim().lowercase()
-                    val name = item.optString("name").trim()
+                    val type = item.optStringOrEmpty("type").lowercase()
+                    val name = item.optStringOrEmpty("name")
                     if (!GameSaveTypes.isValid(type) || !PathPolicy.isSafeDocumentName(name) || !name.endsWith(".zip")) {
                         continue
                     }
@@ -446,7 +442,7 @@ class GameSaveClient(
                             type = type,
                             name = name,
                             sizeBytes = item.optLong("sizeBytes", -1L),
-                            modified = item.optString("createdTime").trim(),
+                            modified = item.optStringOrEmpty("createdTime"),
                         ),
                     )
                 }
@@ -562,22 +558,22 @@ class GameSaveClient(
         return buildList {
             for (index in 0 until games.length()) {
                 val json = games.optJSONObject(index) ?: continue
-                val type = json.optString("type").trim().lowercase()
+                val type = json.optStringOrEmpty("type").lowercase()
                 if (!GameSaveTypes.isValid(type)) continue
                 val members = json.optJSONArray("scopes")
                 val parsed = buildList {
                     for (m in 0 until (members?.length() ?: 0)) {
                         val member = members?.optJSONObject(m) ?: continue
-                        val memberType = member.optString("type").trim().lowercase()
-                        val gameId = member.optString("gameId").trim()
+                        val memberType = member.optStringOrEmpty("type").lowercase()
+                        val gameId = member.optStringOrEmpty("gameId")
                         // A game never spans types; anything else is not trusted.
                         if (memberType != type || !SCOPE_GAME_ID_PATTERN.matches(gameId)) continue
                         add(
                             GameSaveCloudGameMember(
                                 type = memberType,
                                 gameId = gameId,
-                                link = member.optString("link").trim(),
-                                name = member.optString("name").trim().take(MAX_GAME_NAME_LENGTH),
+                                link = member.optStringOrEmpty("link"),
+                                name = member.optStringOrEmpty("name").take(MAX_GAME_NAME_LENGTH),
                                 head = member.optJSONObject("head")?.let { runCatching { parseScopeSnapshot(it) }.getOrNull() },
                                 snapshotCount = member.optInt("snapshotCount"),
                                 conflictCount = member.optInt("conflictCount"),
@@ -589,9 +585,9 @@ class GameSaveClient(
                 if (parsed.isEmpty()) continue
                 add(
                     GameSaveCloudGame(
-                        key = json.optString("key").trim(),
+                        key = json.optStringOrEmpty("key"),
                         type = type,
-                        name = json.optString("name").trim().take(MAX_GAME_NAME_LENGTH),
+                        name = json.optStringOrEmpty("name").take(MAX_GAME_NAME_LENGTH),
                         members = parsed,
                     ),
                 )
@@ -665,7 +661,7 @@ class GameSaveClient(
             }
             if (response.code == 409) {
                 val errText = runCatching {
-                    JSONObject(readBoundedString(response, MAX_AUTH_JSON_BODY_BYTES)).optString("error").trim()
+                    JSONObject(readBoundedString(response, MAX_AUTH_JSON_BODY_BYTES)).optStringOrEmpty("error")
                 }.getOrDefault("")
                 val message = when {
                     errText.contains("head", ignoreCase = true) -> "云端当前版本不能直接删除"
@@ -715,7 +711,7 @@ class GameSaveClient(
         if (!conflict) request.header("If-Match", "\"$expectedHead\"")
         execute(request, scopeType = type.id).use { response ->
             if (response.code == 409) {
-                val head = runCatching { JSONObject(readBoundedString(response, MAX_AUTH_JSON_BODY_BYTES)).optString("head").trim() }
+                val head = runCatching { JSONObject(readBoundedString(response, MAX_AUTH_JSON_BODY_BYTES)).optStringOrEmpty("head") }
                     .getOrDefault("")
                 throw GameSaveScopeConflictException(head)
             }
@@ -726,8 +722,8 @@ class GameSaveClient(
 
     private fun parseScope(body: String, expectedType: String, expectedGameId: String): GameSaveScope {
         val json = JSONObject(body)
-        val type = json.optString("type").trim().lowercase()
-        val gameId = json.optString("gameId").trim()
+        val type = json.optStringOrEmpty("type").lowercase()
+        val gameId = json.optStringOrEmpty("gameId")
         require(type == expectedType && gameId == expectedGameId) { "SaveVault 云端返回了不匹配的存档范围" }
         val snapshots = json.optJSONArray("snapshots").toScopeSnapshots()
         val conflicts = json.optJSONArray("conflicts").toScopeSnapshots()
@@ -746,12 +742,12 @@ class GameSaveClient(
     }
 
     private fun parseScopeSnapshot(json: JSONObject): GameSaveScopeSnapshot {
-        val id = json.optString("id").trim()
-        val archive = json.optString("archive").trim()
-        val parent = json.optString("parent").trim()
-        val digest = json.optString("contentDigest").trim().lowercase()
-        val createdAt = json.optString("createdAt").trim()
-        val receivedAt = json.optString("receivedAt").trim()
+        val id = json.optStringOrEmpty("id")
+        val archive = json.optStringOrEmpty("archive")
+        val parent = json.optStringOrEmpty("parent")
+        val digest = json.optStringOrEmpty("contentDigest").lowercase()
+        val createdAt = json.optStringOrEmpty("createdAt")
+        val receivedAt = json.optStringOrEmpty("receivedAt")
         require(isSafeScopeSnapshotId(id)) { "SaveVault 云端返回了无效快照标识" }
         require(PathPolicy.isSafeDocumentName(archive) && archive.endsWith(".zip")) { "SaveVault 云端返回了无效快照名称" }
         require(parent.isBlank() || isSafeScopeSnapshotId(parent)) { "SaveVault 云端返回了无效父快照标识" }
@@ -764,11 +760,11 @@ class GameSaveClient(
             contentDigest = digest,
             createdAt = createdAt,
             receivedAt = receivedAt,
-            device = json.optString("device").trim(),
-            deviceName = json.optString("deviceName").trim(),
-            platform = json.optString("platform").trim(),
+            device = json.optStringOrEmpty("device"),
+            deviceName = json.optStringOrEmpty("deviceName"),
+            platform = json.optStringOrEmpty("platform"),
             conflict = json.optBoolean("conflict"),
-            conflictOf = json.optString("conflictOf").trim(),
+            conflictOf = json.optStringOrEmpty("conflictOf"),
             locked = json.optBoolean("locked"),
         )
     }
@@ -798,8 +794,8 @@ class GameSaveClient(
                 val parsed = runCatching {
                     JSONObject(response.peekBody(AUTH_ERROR_BODY_LIMIT).string())
                 }.getOrNull()
-                val code = parsed?.optString("code")?.trim().orEmpty()
-                val errText = parsed?.optString("error")?.trim().orEmpty()
+                val code = parsed?.optStringOrEmpty("code").orEmpty()
+                val errText = parsed?.optStringOrEmpty("error").orEmpty()
                 val reason = when {
                     code == TOKEN_REVOKED || code == SHARED_TOKEN_DISABLED -> code
                     errText.equals("account disabled", ignoreCase = true) -> TOKEN_REVOKED
@@ -847,17 +843,17 @@ class GameSaveClient(
      */
     private fun scopeGone(body: String, scopeType: String?): GameSaveScopeGoneException {
         val json = runCatching { JSONObject(body) }.getOrNull()
-        val code = json?.optString("code")?.trim().orEmpty()
+        val code = json?.optStringOrEmpty("code").orEmpty()
         if (code != GameSaveScopeGoneException.DELETED && code != GameSaveScopeGoneException.RETIRED) {
             return GameSaveScopeGoneException.of(code)
         }
         val successor = json?.optJSONObject("successor")
-        val successorType = successor?.optString("type")?.trim()?.lowercase().orEmpty()
-        val successorGameId = successor?.optString("gameId")?.trim().orEmpty()
+        val successorType = successor?.optStringOrEmpty("type")?.lowercase().orEmpty()
+        val successorGameId = successor?.optStringOrEmpty("gameId").orEmpty()
         val trusted = scopeType != null && successorType == scopeType && SCOPE_GAME_ID_PATTERN.matches(successorGameId)
         return GameSaveScopeGoneException.of(
             code = code,
-            deletedAt = json?.optString("deletedAt")?.trim().orEmpty(),
+            deletedAt = json?.optStringOrEmpty("deletedAt").orEmpty(),
             successorType = successorType.takeIf { trusted }.orEmpty(),
             successorGameId = successorGameId.takeIf { trusted }.orEmpty(),
         )
@@ -983,9 +979,9 @@ class GameSaveClient(
             }
             return GameSavePairingResult(
                 token = token,
-                tokenId = json.optString("token_id").trim(),
-                name = json.optString("name").trim(),
-                serverVersion = json.optString("server_version").trim(),
+                tokenId = json.optStringOrEmpty("token_id"),
+                name = json.optStringOrEmpty("name"),
+                serverVersion = json.optStringOrEmpty("server_version"),
             )
         }
 
@@ -1051,7 +1047,7 @@ class GameSaveClient(
                 when (res.code) {
                     401 -> {
                         val errText = runCatching {
-                            JSONObject(readBoundedString(res, MAX_AUTH_JSON_BODY_BYTES)).optString("error").trim()
+                            JSONObject(readBoundedString(res, MAX_AUTH_JSON_BODY_BYTES)).optStringOrEmpty("error")
                         }.getOrDefault("")
                         when {
                             errText.equals("account disabled", ignoreCase = true) -> error("该账号已被管理员停用")
@@ -1068,7 +1064,7 @@ class GameSaveClient(
                 if (!res.isSuccessful) {
                     error("登录失败（HTTP ${res.code}）")
                 }
-                val token = JSONObject(readBoundedString(res, MAX_AUTH_JSON_BODY_BYTES)).optString("token").trim()
+                val token = JSONObject(readBoundedString(res, MAX_AUTH_JSON_BODY_BYTES)).optStringOrEmpty("token")
                 require(token.isNotEmpty()) { "服务器没有返回登录令牌" }
                 require(token.none { it.code !in 0x21..0x7e }) { "服务器返回的登录令牌无效" }
                 token
@@ -1126,3 +1122,7 @@ class GameSaveClient(
             SCOPE_SNAPSHOT_ID_PATTERN.matches(value)
     }
 }
+
+/** AOSP org.json returns the literal string "null" from optString() when a field is JSON null. */
+private fun JSONObject.optStringOrEmpty(key: String): String =
+    if (isNull(key)) "" else optString(key, "").trim()
