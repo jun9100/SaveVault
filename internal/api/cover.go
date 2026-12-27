@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -163,8 +164,12 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	coverFetchSem <- struct{}{}
-	defer func() { <-coverFetchSem }()
+	select {
+	case coverFetchSem <- struct{}{}:
+		defer func() { <-coverFetchSem }()
+	case <-r.Context().Done():
+		return
+	}
 
 	// Another request may have fetched it while we waited for a slot.
 	if data, err := os.ReadFile(s.coverCachePath(cacheKey, portrait)); err == nil && len(data) > 0 {
@@ -181,7 +186,7 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	// carried separately from a fetch error for exactly that reason.
 	err = errNoSteamID
 	if appID != "" {
-		data, err = s.fetchCover(appID, portrait)
+		data, err = s.fetchCover(r.Context(), appID, portrait)
 	}
 	if err != nil {
 		if fb, fbErr := s.fetchFallbackCover(cacheKey, name, appID, portrait); fbErr == nil {
@@ -270,7 +275,7 @@ func isNumericID(s string) bool {
 // image proxy, which fetches the image server-side and hands back a copy.
 // Portrait requests fall back to the landscape header when a title has no
 // library art.
-func (s *Server) fetchCover(appID string, portrait bool) ([]byte, error) {
+func (s *Server) fetchCover(ctx context.Context, appID string, portrait bool) ([]byte, error) {
 	var files []string
 	if portrait {
 		files = []string{"library_600x900.jpg", "header.jpg"}
@@ -280,7 +285,7 @@ func (s *Server) fetchCover(appID string, portrait bool) ([]byte, error) {
 
 	var lastErr error
 	try := func(rawURL string) ([]byte, bool) {
-		data, err := fetchImage(rawURL)
+		data, err := fetchImage(ctx, rawURL)
 		if err != nil {
 			lastErr = err
 			return nil, false
@@ -347,8 +352,12 @@ func imageProxyURL(src string) string {
 	return "https://images.weserv.nl/?url=" + url.QueryEscape(src)
 }
 
-func fetchImage(rawURL string) ([]byte, error) {
-	resp, err := coverClient.Get(rawURL)
+func fetchImage(ctx context.Context, rawURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := coverClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

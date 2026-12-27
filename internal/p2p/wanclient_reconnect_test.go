@@ -4,9 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 func TestKeepWarmURL(t *testing.T) {
@@ -107,5 +110,71 @@ func TestReconnectDelayIsJittered(t *testing.T) {
 	}
 	if len(seen) < 10 {
 		t.Errorf("reconnectDelay produced only %d distinct values over 100 calls — jitter looks broken", len(seen))
+	}
+}
+
+func TestWanClientDisconnectFailsPendingRequests(t *testing.T) {
+	srvDone := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		<-srvDone
+	}))
+	defer func() {
+		close(srvDone)
+		srv.Close()
+	}()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	dialCtx, cancelDial := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelDial()
+	conn, _, err := websocket.Dial(dialCtx, wsURL, nil)
+	if err != nil {
+		t.Fatalf("websocket.Dial error = %v", err)
+	}
+	defer conn.CloseNow()
+
+	w, _, _ := newPresenceTestClient(t)
+	w.mu.Lock()
+	w.conn = conn
+	w.state = "connected"
+	w.mu.Unlock()
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, _, exchErr := w.exchange(context.Background(), "peer-1", "/ping", "GET", nil, nil)
+		errCh <- exchErr
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		w.mu.Lock()
+		n := len(w.pending)
+		w.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("pending request was not registered in time")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	start := time.Now()
+	w.Disconnect()
+
+	select {
+	case exchErr := <-errCh:
+		if exchErr == nil || !strings.Contains(exchErr.Error(), "connection lost") {
+			t.Fatalf("exchange err = %v, want connection lost error", exchErr)
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Fatalf("Disconnect took %v to unblock pending exchange, expected fast failure", elapsed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("pending exchange stayed blocked after Disconnect")
 	}
 }

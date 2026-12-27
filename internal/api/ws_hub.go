@@ -102,10 +102,12 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if !ok {
 					return
 				}
-				writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				writeCtx, writeCancel := context.WithTimeout(ctx, 5*time.Second)
 				err := conn.Write(writeCtx, websocket.MessageText, raw)
-				cancel()
+				writeCancel()
 				if err != nil {
+					cancel()
+					_ = conn.Close(websocket.StatusGoingAway, "write failed")
 					return
 				}
 			}
